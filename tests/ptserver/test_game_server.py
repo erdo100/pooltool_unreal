@@ -479,6 +479,112 @@ def test_three_cushion(client: Client):
     assert result["player"] == "Player 2" and result["legal"] is True
 
 
+def test_three_cushion_points_keep_the_turn_and_end_the_game(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+):
+    """E3.11: what the ruleset awards reaches the result and the state. Making a real
+    three-cushion point needs a crafted shot; pooltool's own rule decides that, so here
+    every shot counts as a point and ptserver's reporting is what is checked."""
+    import pooltool.ruleset.three_cushion as three_cushion
+
+    monkeypatch.setattr(three_cushion, "is_point", lambda shot: True)
+    state = client.new_game("THREECUSHION", enforce_rules=True)
+    table = state["table"]
+    for points in range(1, 11):
+        header, frame, after = miss(client, state, table)
+        result = check_shot(header, frame, after, state)
+        assert result["legal"] is True
+        assert result["score"] == {"Player 1": points, "Player 2": 0}
+        assert after["scores"] == result["score"]
+        if points < 10:
+            assert result["turn_over"] is False and result["next_player"] == 0
+            assert after["active_player"] == 0 and after["cue_ball"] == "white"
+            assert after["game_over"] is False
+        state = after
+    # The tenth point wins (pooltool's default race to 10).
+    assert result["game_over"] is True and result["winner"] == "Player 1"
+    assert state["game_over"] is True and state["winner"] == "Player 1"
+    assert client.error(P.MsgType.SHOOT, V0=1.0, phi=0, theta=0, a=0, b=0) == (
+        "not_allowed"
+    )
+
+
+def _put(background: BackgroundServer, ball_id: str, x: float, y: float) -> None:
+    """Move a ball by hand (test only), as test_eight_ball does for the 8"""
+    match = background.server.state["game"]
+    assert isinstance(match, Match)
+    ball = match.system.balls[ball_id]
+    ball.state.rvw[0] = [x, y, ball.params.R]
+    ball.state.rvw[1] = 0.0
+    ball.state.rvw[2] = 0.0
+
+
+def _corner(table: dict[str, Any]) -> tuple[float, float]:
+    pocket = min(table["pockets"], key=lambda p: p["center"][0] + p["center"][1])
+    return pocket["center"][0], pocket["center"][1]
+
+
+def test_nine_ball_game_over_on_the_nine(client: Client, background: BackgroundServer):
+    """E3.11: the 9 potted legally (off the 1) ends the game; nothing more to play"""
+    state = client.new_game("NINEBALL", enforce_rules=True)
+    table = state["table"]
+    header, frame, after = miss(client, state, table)  # a foul: Player 2, ball in hand
+    check_shot(header, frame, after, state)
+    state = after
+    # A straight combination along the near corner's diagonal: cue, 1, 9, pocket.
+    px, py = _corner(table)
+    R = state["ball_radius"]
+    u = math.sqrt(0.5)
+    _put(background, "9", px + 0.20 * u, py + 0.20 * u)
+    _put(
+        background, "1", px + (0.20 + 2 * R + 0.01) * u, py + (0.20 + 2 * R + 0.01) * u
+    )
+    cue_spot = [px + 0.70 * u, py + 0.70 * u]
+    assert client.request(P.MsgType.PLACE_CUE_BALL, pos=cue_spot)["ok"] is True
+    header, frame, after = client.shoot(V0=2.0, phi=225.0, b=-0.4)
+    result = check_shot(header, frame, after, state)
+    assert first_contact(header, "cue") == "1"
+    assert "9" in result["potted"] and "cue" not in result["potted"]
+    assert result["legal"] is True, result["reason"]
+    assert result["game_over"] is True and result["winner"] == "Player 2"
+    assert after["game_over"] is True and after["winner"] == "Player 2"
+    assert client.error(P.MsgType.SHOOT, V0=1.0, phi=0, theta=0, a=0, b=0) == (
+        "not_allowed"
+    )
+
+
+def test_snooker_a_red_potted_scores_and_the_colours_are_on(
+    client: Client, background: BackgroundServer
+):
+    """E3.11: a legal red: one point, the same player, the colours next"""
+    state = client.new_game("SNOOKER", enforce_rules=True)
+    table = state["table"]
+    w = table["w"]
+    brown = xy(state, "brown")
+    spot = (0.42 * w, brown[1] - 0.1)
+    ack = client.request(P.MsgType.PLACE_CUE_BALL, ball="white", pos=list(spot))
+    assert ack["ok"] is True
+    state = moved(state, "white", ack["pos"])
+    # red_01 on the line from the white to the near corner pocket, 0.2 m from the white.
+    px, py = _corner(table)
+    length = math.hypot(px - spot[0], py - spot[1])
+    ux, uy = (px - spot[0]) / length, (py - spot[1]) / length
+    red = (spot[0] + 0.2 * ux, spot[1] + 0.2 * uy)
+    _put(background, "red_01", *red)
+    state = moved(state, "red_01", [*red, state["ball_radius"]])
+    header, frame, after = client.shoot(
+        V0=2.0, phi=direction(spot, (px, py)), b=-0.4, cue_ball="white"
+    )
+    result = check_shot(header, frame, after, state)
+    assert first_contact(header, "white") == "red_01"
+    assert result["potted"] == ["red_01"]
+    assert result["legal"] is True, result["reason"]
+    assert result["score"] == {"Player 1": 1, "Player 2": 0}
+    assert result["turn_over"] is False and after["active_player"] == 0
+    colours = {"yellow", "green", "brown", "blue", "pink", "black"}
+    assert set(after["legal_targets"]) == colours
+
+
 def test_snooker(client: Client):
     state = client.new_game("SNOOKER", enforce_rules=True)
     table = state["table"]
@@ -756,9 +862,14 @@ def _start_to_ready(env: dict[str, str]) -> tuple[float, float]:
 
 
 def test_start_to_ready_with_the_numba_cache():
+    """A bound, not just a measurement (E3.15): the second start finds the cache the first
+    one filled. CONTRACT 2 measured 2.4 to 5.8 s to ready; the bounds leave room for a busy
+    machine but fail when the cache is not used (about 30 s or more)."""
+    _start_to_ready(dict(os.environ))  # fills the cache if this machine's is cold
     port_line, ready = _start_to_ready(dict(os.environ))
     print(f"\nstart to port line {port_line:.2f} s, to ready {ready:.2f} s (cache)")
-    assert port_line < ready
+    assert port_line < 5.0
+    assert ready - port_line < 15.0
 
 
 @pytest.mark.skipif(
