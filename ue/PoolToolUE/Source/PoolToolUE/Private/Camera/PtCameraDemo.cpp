@@ -157,8 +157,8 @@ void UPtCameraSubsystem::RunDemo(UWorld& InWorld, const FString& ModeName)
 		else if (Name.Equals(TEXT("Free"), ESearchCase::IgnoreCase))
 		{
 			SetMode(EPtCameraMode::Free);
-			MoveFree(FVector(-40.0, -90.0, 70.0));
-			Orbit(-25.0f, -18.0f);
+			MoveFree(FVector(-30.0, -90.0, 20.0));
+			Orbit(22.0f, -4.0f);
 		}
 		else if (Name.Equals(TEXT("Fixed"), ESearchCase::IgnoreCase))
 		{
@@ -216,8 +216,8 @@ bool UPtCameraSubsystem::TickDemo(float DeltaSeconds)
 	else if (Next == EPtCameraMode::Free)
 	{
 		SetMode(EPtCameraMode::Free);
-		MoveFree(FVector(-40.0, -90.0, 70.0));
-		Orbit(-25.0f, -18.0f);
+		MoveFree(FVector(-30.0, -90.0, 20.0));
+		Orbit(22.0f, -4.0f);
 	}
 	else if (Next == EPtCameraMode::Fixed)
 	{
