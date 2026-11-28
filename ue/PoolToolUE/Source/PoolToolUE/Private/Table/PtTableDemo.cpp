@@ -227,6 +227,10 @@ namespace PtTableDemo
 		}
 		const FVector Forward = (Target - Location).GetSafeNormal();
 		const FRotator Rotation = FMath::Abs(Forward.Z) > 0.99 ? FRotationMatrix::MakeFromXZ(Forward, FVector::YAxisVector).Rotator() : Forward.Rotation();
+		if (Location.Z > Geometry->LightsHeight * Cm - 5.0)
+		{
+			Table->SetLampVisible(false); // the camera is above the lamp
+		}
 		FActorSpawnParameters Parameters;
 		Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		ACameraActor* Camera = World.SpawnActor<ACameraActor>(Location, Rotation, Parameters);

@@ -277,7 +277,7 @@ namespace PtCaromStyles
 		}
 		if (Cloth == Grey)
 		{
-			return Srgb(112, 118, 126); // light cool grey
+			return Srgb(98, 104, 112); // light cool grey
 		}
 		return {};
 	}

@@ -44,7 +44,7 @@ public:
 
 	/**
 	 * (Re)build the table from Geometry: the model, or the procedural carom table in Style
-	 * with this cloth colour (linear). The model table's lamp uses Style too.
+	 * with this cloth colour (linear). A model table gets the first (plain) style's lamp.
 	 */
 	void Build(const FPtCaromStyle& Style, const FLinearColor& ClothColor);
 
@@ -62,6 +62,12 @@ public:
 
 	/** Where the lamp's light belongs: the centre of its glowing side (world cm). */
 	FVector GetLampCenter() const { return LampCenter; }
+
+	/**
+	 * Show or hide the lamp mesh (not its light). A camera above the lamp's height
+	 * (lights_height) looks at the lamp, not the table; such views hide it.
+	 */
+	void SetLampVisible(bool bVisible);
 
 	UProceduralMeshComponent* GetCaromMesh() const { return CaromMesh; }
 	UProceduralMeshComponent* GetLampMesh() const { return LampMesh; }

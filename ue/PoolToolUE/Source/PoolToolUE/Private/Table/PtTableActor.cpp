@@ -64,6 +64,11 @@ TMap<FString, FVector> APtTableActor::GetPocketLocations() const
 	return Pockets;
 }
 
+void APtTableActor::SetLampVisible(bool bVisible)
+{
+	LampMesh->SetVisibility(bVisible);
+}
+
 FString APtTableActor::ModelPath(const FString& Model)
 {
 	return FString::Printf(TEXT("/Game/PoolTool/Tables/%s/SM_%s.SM_%s"), *Model, *Model, *Model);
@@ -131,8 +136,10 @@ void APtTableActor::Build(const FPtCaromStyle& Style, const FLinearColor& ClothC
 	CaromMesh->ClearAllMeshSections();
 	ModelMesh->SetStaticMesh(Model);
 	ModelMesh->SetVisibility(true);
-	const FPtCaromBuild Lamp = PtCaromTable::BuildLampOnly(Geometry, Style);
-	ShowMesh(LampMesh, Lamp, Style, ClothColor, true);
+	// Pool and snooker tables get the plain canopy lamp whatever the carom style.
+	const FPtCaromStyle& Plain = PtCaromStyles::All()[0];
+	const FPtCaromBuild Lamp = PtCaromTable::BuildLampOnly(Geometry, Plain);
+	ShowMesh(LampMesh, Lamp, Plain, ClothColor, true);
 	LampCenter = Lamp.LampCenter;
 	UE_LOG(LogPoolTool, Log, TEXT("[Table] %s shows %s"), *TableName, *ModelPath(*Geometry.Model));
 }
