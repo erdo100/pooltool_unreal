@@ -29,8 +29,9 @@ public:
 	static void DressScene(AActor* Table, const FPtTableGeometry& Geometry, const TMap<FString, TWeakObjectPtr<AActor>>& Balls);
 
 	/**
-	 * Find out whether the player moves the balls: Seek to the end and back, and see if
-	 * the ball that moves most got there. Call after PlayMany, before the first frame.
+	 * Find out whether the player moves the balls: Seek to the middle of the shot and back,
+	 * and see if the ball that moves most by then got there. Call after PlayMany, before
+	 * the first frame.
 	 */
 	void CheckPlayer(UPtPlaybackSubsystem& Playback, const TSharedPtr<const FPtTrajectory>& Trajectory,
 		const TMap<FString, TWeakObjectPtr<AActor>>& Balls);

@@ -2,6 +2,7 @@
 
 #include "Export/PtExportSubsystem.h"
 
+#include "Async/ParallelFor.h"
 #include "Camera/PtCameraSubsystem.h"
 #include "Core/PtImageFrame.h"
 #include "Core/PtLaunch.h"
@@ -105,7 +106,10 @@ public:
 	TMap<FString, TWeakObjectPtr<AActor>> BallActors;
 	FPtExportStandIns StandIns;
 	FPtExportStats Stats;
+	/** The warm-up read. */
 	TArray<FColor> Pixels;
+	/** One frame per slot of a batch, kept between batches. */
+	TArray<TArray<FColor>> SlotPixels;
 	bool bInTick = false;
 };
 
@@ -414,6 +418,13 @@ bool UPtExportSubsystem::RenderBatch(FString& OutError)
 	const FPtRenderFrames& Request = Job->Request;
 	const int32 First = Job->NextFrame;
 	const int32 Count = FMath::Min(FMath::Max(1, Renderer->GetBatchSize()), Job->NumFrames - First);
+	double Clock = FPlatformTime::Seconds();
+	auto Lap = [&Clock](double& Into)
+	{
+		const double Now = FPlatformTime::Seconds();
+		Into += Now - Clock;
+		Clock = Now;
+	};
 	for (int32 Slot = 0; Slot < Count; ++Slot)
 	{
 		// Frame i shows t = i / fps (CONTRACT.md 3.3, render_frames).
@@ -422,23 +433,46 @@ bool UPtExportSubsystem::RenderBatch(FString& OutError)
 		Job->StandIns.Apply(Time);
 		Renderer->Capture(Slot);
 	}
+	Lap(Job->Stats.CaptureSeconds);
+
+	// Read back in order (the first read waits for the whole batch), then encode the batch's
+	// frames in parallel: at 1280 x 720 encoding took a third of the time when done one by one.
+	TArray<TArray<FColor>>& Pixels = Job->SlotPixels;
+	Pixels.SetNum(FMath::Max(Pixels.Num(), Count));
+	for (int32 Slot = 0; Slot < Count; ++Slot)
+	{
+		if (!Renderer->Read(Slot, Pixels[Slot], OutError))
+		{
+			OutError = FString::Printf(TEXT("frame %d: %s"), First + Slot, *OutError);
+			return false;
+		}
+	}
+	Lap(Job->Stats.ReadSeconds);
+	TArray<TArray<uint8>> Encoded;
+	TArray<FString> Errors;
+	Encoded.SetNum(Count);
+	Errors.SetNum(Count);
+	ParallelFor(Count, [&](int32 Slot)
+	{
+		PtImageFrame::Encode(Pixels[Slot], Request.Width, Request.Height, First + Slot, Request.bGray, Encoded[Slot], Errors[Slot]);
+	});
+	Lap(Job->Stats.EncodeSeconds);
+
 	const int32 PartFrames = CVarPtExportPartFrames.GetValueOnGameThread();
 	for (int32 Slot = 0; Slot < Count; ++Slot)
 	{
 		const int32 Index = First + Slot;
-		TArray<uint8> Bytes;
-		if (!Renderer->Read(Slot, Job->Pixels, OutError) ||
-			!PtImageFrame::Encode(Job->Pixels, Request.Width, Request.Height, Index, Request.bGray, Bytes, OutError))
+		if (Encoded[Slot].Num() == 0)
 		{
-			OutError = FString::Printf(TEXT("frame %d: %s"), Index, *OutError);
+			OutError = FString::Printf(TEXT("frame %d: %s"), Index, *Errors[Slot]);
 			return false;
 		}
 		if (!PngDir.IsEmpty())
 		{
-			WritePng(Bytes, Index);
+			WritePng(Encoded[Slot], Index);
 		}
-		Job->PartBytes += Bytes.Num();
-		Job->Part.Add(MoveTemp(Bytes));
+		Job->PartBytes += Encoded[Slot].Num();
+		Job->Part.Add(MoveTemp(Encoded[Slot]));
 		Job->NextFrame = Index + 1;
 		const bool bLast = Job->NextFrame >= Job->NumFrames;
 		if (!bLast && (Job->PartBytes >= PtExportDetail::MaxPartBytes || (PartFrames > 0 && Job->Part.Num() >= PartFrames)))
@@ -484,9 +518,10 @@ void UPtExportSubsystem::FinishJob(const FString& Error)
 	if (Error.IsEmpty())
 	{
 		UE_LOG(LogPoolTool, Log,
-			TEXT("[Export] render_frames %lld: %d frames of %d x %d %s in %d parts; prepare %.2f s, render %.2f s = %.1f frames/s (batch %d, supersample %d)"),
+			TEXT("[Export] render_frames %lld: %d frames of %d x %d %s in %d parts; prepare %.2f s, render %.2f s = %.1f frames/s (batch %d, supersample %d; capture %.2f s, read %.2f s, encode %.2f s)"),
 			Stats.RequestId, Stats.Frames, Stats.Width, Stats.Height, Stats.bGray ? TEXT("gray") : TEXT("rgb"), Stats.Parts,
-			Stats.PrepareSeconds, Stats.RenderSeconds, Stats.FramesPerSecond(), Stats.BatchSize, Stats.Supersample);
+			Stats.PrepareSeconds, Stats.RenderSeconds, Stats.FramesPerSecond(), Stats.BatchSize, Stats.Supersample,
+			Stats.CaptureSeconds, Stats.ReadSeconds, Stats.EncodeSeconds);
 	}
 	if (Renderer.IsValid())
 	{

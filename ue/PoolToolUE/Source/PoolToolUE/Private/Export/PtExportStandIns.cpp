@@ -140,7 +140,9 @@ void FPtExportStandIns::CheckPlayer(UPtPlaybackSubsystem& Playback, const TShare
 	{
 		return;
 	}
-	const double End = Trajectory->GetEndTime();
+	// The middle of the shot, not its end: a Seek to the end fires the player's OnFinished,
+	// which belongs to the last frame.
+	const double Middle = Trajectory->GetEndTime() * 0.5;
 	int32 Probe = INDEX_NONE;
 	double Farthest = 0.5; // cm: a ball that moves less than this does not tell
 	for (const TPair<FString, TWeakObjectPtr<AActor>>& Entry : InBalls)
@@ -153,7 +155,7 @@ void FPtExportStandIns::CheckPlayer(UPtPlaybackSubsystem& Playback, const TShare
 			continue;
 		}
 		Ball.Start = Ball.Actor->GetActorQuat();
-		const double Moved = FVector::Dist(Trajectory->Sample(Ball.Index, 0.0).Location, Trajectory->Sample(Ball.Index, End).Location);
+		const double Moved = FVector::Dist(Trajectory->Sample(Ball.Index, 0.0).Location, Trajectory->Sample(Ball.Index, Middle).Location);
 		if (Moved > Farthest)
 		{
 			Farthest = Moved;
@@ -166,8 +168,8 @@ void FPtExportStandIns::CheckPlayer(UPtPlaybackSubsystem& Playback, const TShare
 		return; // nothing moves: every frame is the start position, which C3 already set
 	}
 	const FBall& Ball = Balls[Probe];
-	Playback.Seek(End);
-	const double Miss = FVector::Dist(Ball.Actor->GetActorLocation(), Trajectory->Sample(Ball.Index, End).Location);
+	Playback.Seek(Middle);
+	const double Miss = FVector::Dist(Ball.Actor->GetActorLocation(), Trajectory->Sample(Ball.Index, Middle).Location);
 	Playback.Seek(0.0);
 	if (Miss > 0.5)
 	{

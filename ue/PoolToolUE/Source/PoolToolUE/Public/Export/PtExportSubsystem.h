@@ -48,6 +48,10 @@ struct FPtExportStats
 	int32 BatchSize = 0;
 	/** Rendered at this many times the width and height, then averaged down. */
 	int32 Supersample = 1;
+	/** Of RenderSeconds: queuing the captures (game thread), reading back (waiting for the render thread and GPU, and downsampling), encoding. */
+	double CaptureSeconds = 0.0;
+	double ReadSeconds = 0.0;
+	double EncodeSeconds = 0.0;
 	/** The view the frames were rendered from (world), and its horizontal field of view in degrees. */
 	FTransform View = FTransform::Identity;
 	float FovDegrees = 0.0f;
