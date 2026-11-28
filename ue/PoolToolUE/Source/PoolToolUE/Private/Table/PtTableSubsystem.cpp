@@ -11,6 +11,8 @@
 #include "Table/PtBallActor.h"
 #include "Table/PtCaromStyle.h"
 #include "Table/PtTableActor.h"
+#include "Table/PtPocketDemo.h"
+#include "Table/PtPocketShadow.h"
 #include "Table/PtTableDemo.h"
 
 namespace
@@ -63,6 +65,14 @@ APtTableActor* UPtTableSubsystem::SpawnTable(const FString& TableName, const FPt
 		Table->Geometry = InGeometry;
 		RebuildTable();
 		PlaceRoom();
+		ShadowScene = MakeShared<PtPocket::FShadowScene>(PtPocket::MakeShadowScene(InGeometry));
+		for (APtBallActor* Ball : Balls)
+		{
+			if (Ball != nullptr)
+			{
+				Ball->UpdateContactShadow();
+			}
+		}
 	}
 	return Table;
 }
@@ -86,6 +96,7 @@ void UPtTableSubsystem::ClearTable()
 		Table = nullptr;
 	}
 	Geometry.Reset();
+	ShadowScene.Reset();
 }
 
 APtBallActor* UPtTableSubsystem::SpawnBall(const FString& BallId, const TOptional<FString>& BallSet, double Radius, int32 Group)
@@ -306,11 +317,18 @@ void UPtTableSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
 	FString Demo;
-	if (!InWorld.IsGameWorld() || !FParse::Value(FCommandLine::Get(), TEXT("-PtDemo="), Demo) || Demo != TEXT("Table"))
+	if (!InWorld.IsGameWorld() || !FParse::Value(FCommandLine::Get(), TEXT("-PtDemo="), Demo))
 	{
 		return;
 	}
-	PtTableDemo::Run(InWorld, *this);
+	if (Demo == TEXT("Table"))
+	{
+		PtTableDemo::Run(InWorld, *this);
+	}
+	else if (Demo == TEXT("Pocket"))
+	{
+		PtPocketDemo::Run(InWorld, *this);
+	}
 }
 
 void UPtTableSubsystem::Deinitialize()
@@ -318,5 +336,6 @@ void UPtTableSubsystem::Deinitialize()
 	Table = nullptr;
 	Balls.Reset();
 	Geometry.Reset();
+	ShadowScene.Reset();
 	Super::Deinitialize();
 }

@@ -71,6 +71,13 @@ public:
 
 	UProceduralMeshComponent* GetCaromMesh() const { return CaromMesh; }
 	UProceduralMeshComponent* GetLampMesh() const { return LampMesh; }
+
+	/**
+	 * D4: the baskets under the pockets of a model whose pockets have no cup (the snooker
+	 * model: a hole through the slate). Empty for the pool model, which has cups, and for
+	 * carom tables.
+	 */
+	UProceduralMeshComponent* GetPocketMesh() const { return PocketMesh; }
 	UStaticMeshComponent* GetModelMesh() const { return ModelMesh; }
 
 	/** The model's static mesh path: /Game/PoolTool/Tables/<model>/SM_<model>.SM_<model>. */
@@ -87,6 +94,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> ModelMesh;
+
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> PocketMesh;
 
 	TSharedPtr<FPtCaromBuild> CaromBuild;
 	FName StyleId;

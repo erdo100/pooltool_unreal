@@ -28,6 +28,11 @@
 
 #include "PtTableSubsystem.generated.h"
 
+namespace PtPocket
+{
+	struct FShadowScene;
+}
+
 class APtBallActor;
 class APtTableActor;
 
@@ -97,6 +102,11 @@ public:
 	/** The cloths SetCaromCloth takes. */
 	TArray<FName> GetCaromCloths() const;
 
+	// -- Added by D4 ---------------------------------------------------------------------
+
+	/** What lies under the balls of the current table (cloth, pockets, floor), or null without a table. */
+	const PtPocket::FShadowScene* GetShadowScene() const { return ShadowScene.Get(); }
+
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Deinitialize() override;
 
@@ -114,6 +124,7 @@ private:
 	TArray<TObjectPtr<APtBallActor>> Balls;
 
 	TOptional<FPtTableGeometry> Geometry;
+	TSharedPtr<PtPocket::FShadowScene> ShadowScene;
 
 	FName CaromStyle;
 	FName CaromCloth;

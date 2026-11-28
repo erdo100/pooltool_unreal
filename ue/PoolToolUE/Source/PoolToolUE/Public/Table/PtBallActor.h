@@ -18,7 +18,9 @@
 #include "PtBallActor.generated.h"
 
 class UStaticMesh;
+class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
+class USceneComponent;
 
 UCLASS()
 class POOLTOOLUE_API APtBallActor : public AActor
@@ -62,12 +64,44 @@ public:
 	/** The plain colour of a ball id when its model is missing (sRGB-ish, for the stand-in). */
 	static FLinearColor StandInColor(const FString& BallId);
 
+	// -- D4 ------------------------------------------------------------------------------
+
+	/**
+	 * The flat disc under the ball that shows its height (PtPocketShadow.h): it lies on the
+	 * cloth, or on the floor for a ball outside the table, and fades as the ball rises.
+	 */
+	UStaticMeshComponent* GetContactShadow() const { return ContactShadow; }
+
+	/** Whether the contact shadow is shown now (the ball is above the cloth or the floor). */
+	bool IsContactShadowVisible() const { return bShadowVisible; }
+
+	/** The shadow's opacity at its centre and its radius in centimetres, as last placed. */
+	float GetContactShadowStrength() const { return ShadowStrength; }
+	double GetContactShadowRadius() const { return ShadowRadius; }
+
+	/** Place the contact shadow for the ball's current location (it follows every move by itself). */
+	void UpdateContactShadow();
+
 private:
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> ContactShadow;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> ShadowMaterial;
+
+	void OnBallMoved(USceneComponent* Updated, EUpdateTransformFlags Flags, ETeleportType Teleport);
+	void HideContactShadow();
+	void SetUpContactShadow();
+
+	bool bShadowSetUp = false;
 	bool bOnTable = true;
 	bool bHasModel = false;
+	bool bShadowVisible = false;
+	float ShadowStrength = 0.0f;
+	double ShadowRadius = 0.0;
 
 protected:
 	FString BallId;

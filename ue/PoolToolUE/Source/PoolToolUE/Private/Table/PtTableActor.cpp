@@ -10,6 +10,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 #include "Table/PtCaromTableBuilder.h"
+#include "Table/PtPocketBasket.h"
 #include "Table/PtTableMaterials.h"
 
 namespace
@@ -46,6 +47,12 @@ APtTableActor::APtTableActor()
 	ModelMesh->SetupAttachment(RootComponent);
 	ModelMesh->SetMobility(EComponentMobility::Movable);
 	SetUpMeshComponent(ModelMesh);
+
+	PocketMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("PocketMesh"));
+	PocketMesh->SetupAttachment(RootComponent);
+	PocketMesh->bUseAsyncCooking = false;
+	PocketMesh->SetCastShadow(false);
+	SetUpMeshComponent(PocketMesh);
 }
 
 FBox2D APtTableActor::GetPlayingSurface() const
@@ -110,6 +117,7 @@ void APtTableActor::Build(const FPtCaromStyle& Style, const FLinearColor& ClothC
 		}
 	}
 	bProcedural = Model == nullptr;
+	PocketMesh->ClearAllMeshSections();
 
 	if (bProcedural)
 	{
@@ -136,6 +144,13 @@ void APtTableActor::Build(const FPtCaromStyle& Style, const FLinearColor& ClothC
 	CaromMesh->ClearAllMeshSections();
 	ModelMesh->SetStaticMesh(Model);
 	ModelMesh->SetVisibility(true);
+	// A model whose pockets are bare holes gets a basket under each one (PtPocketBasket.h).
+	const FPtMeshSection Baskets = PtPocket::MakeBaskets(Geometry);
+	if (!Baskets.IsEmpty())
+	{
+		PocketMesh->CreateMeshSection_LinearColor(0, Baskets.Vertices, Baskets.Triangles, Baskets.Normals, Baskets.UVs, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+		PocketMesh->SetMaterial(0, PtTableMaterials::Make(this, FPtSurfaceLook::Paint(FLinearColor::FromSRGBColor(FColor(34, 26, 22)), 0.95f)));
+	}
 	// Pool and snooker tables get the plain canopy lamp whatever the carom style.
 	const FPtCaromStyle& Plain = PtCaromStyles::All()[0];
 	const FPtCaromBuild Lamp = PtCaromTable::BuildLampOnly(Geometry, Plain);
