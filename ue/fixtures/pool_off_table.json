@@ -1,0 +1,120 @@
+{
+ "type": "shot",
+ "id": 1,
+ "re": 1,
+ "binary_follows": 1,
+ "index": 0,
+ "dt": 0.01,
+ "duration": 0.6801459346427842,
+ "events": [
+  {
+   "time": 0.0,
+   "type": "none",
+   "agents": [
+    {
+     "id": "dummy",
+     "type": "null"
+    }
+   ]
+  },
+  {
+   "time": 0.0,
+   "type": "stick_ball",
+   "agents": [
+    {
+     "id": "cue_stick",
+     "type": "cue"
+    },
+    {
+     "id": "cue",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.0,
+   "type": "ball_table",
+   "agents": [
+    {
+     "id": "cue",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.12166791245661863,
+   "type": "ball_linear_cushion",
+   "agents": [
+    {
+     "id": "cue",
+     "type": "ball"
+    },
+    {
+     "id": "15",
+     "type": "linear_cushion_segment"
+    }
+   ]
+  },
+  {
+   "time": 0.6801459346427842,
+   "type": "ball_off_table",
+   "agents": [
+    {
+     "id": "cue",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.6801459346427842,
+   "type": "none",
+   "agents": [
+    {
+     "id": "dummy",
+     "type": "null"
+    }
+   ]
+  }
+ ],
+ "cue": {
+  "V0": 3.0,
+  "phi": 0.0,
+  "theta": 20.0,
+  "a": 0.0,
+  "b": 0.0,
+  "cue_ball": "cue"
+ },
+ "result": {
+  "player": "Player 1",
+  "legal": true,
+  "reason": "",
+  "turn_over": false,
+  "game_over": false,
+  "winner": null,
+  "score": {
+   "Player 1": 0
+  },
+  "potted": [],
+  "next_player": 0
+ },
+ "replay": false,
+ "fixture": {
+  "name": "pool_off_table",
+  "description": "Pool, 3D engine: a jump shot sends the cue ball flying over the rail.",
+  "game_type": "NINEBALL",
+  "table": "SEVEN_FOOT_SHOWOOD",
+  "ball_ids": [
+   "cue",
+   "1"
+  ],
+  "flags": {
+   "cue": 2,
+   "1": 0
+  },
+  "sample_counts": {
+   "cue": 170,
+   "1": 70
+  },
+  "frame_bytes": 7776
+ }
+}

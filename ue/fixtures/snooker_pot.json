@@ -1,0 +1,160 @@
+{
+ "type": "shot",
+ "id": 1,
+ "re": 1,
+ "binary_follows": 1,
+ "index": 0,
+ "dt": 0.01,
+ "duration": 0.8280785463173239,
+ "events": [
+  {
+   "time": 0.0,
+   "type": "none",
+   "agents": [
+    {
+     "id": "dummy",
+     "type": "null"
+    }
+   ]
+  },
+  {
+   "time": 0.0,
+   "type": "stick_ball",
+   "agents": [
+    {
+     "id": "cue_stick",
+     "type": "cue"
+    },
+    {
+     "id": "white",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.17745262998882286,
+   "type": "ball_ball",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    },
+    {
+     "id": "pink",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.2947924836218144,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.30990375108711443,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "pink",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.35371444377813666,
+   "type": "ball_pocket",
+   "agents": [
+    {
+     "id": "pink",
+     "type": "ball"
+    },
+    {
+     "id": "lt",
+     "type": "pocket"
+    }
+   ]
+  },
+  {
+   "time": 0.8280785463173239,
+   "type": "ball_pocket",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    },
+    {
+     "id": "lt",
+     "type": "pocket"
+    }
+   ]
+  },
+  {
+   "time": 0.8280785463173239,
+   "type": "none",
+   "agents": [
+    {
+     "id": "dummy",
+     "type": "null"
+    }
+   ]
+  }
+ ],
+ "cue": {
+  "V0": 2.0,
+  "theta": 0.0,
+  "a": 0.0,
+  "b": 0.0,
+  "phi": 138.0911897026252,
+  "cue_ball": "white"
+ },
+ "result": {
+  "player": "Player 1",
+  "legal": true,
+  "reason": "",
+  "turn_over": false,
+  "game_over": false,
+  "winner": null,
+  "score": {
+   "Player 1": 0
+  },
+  "potted": [
+   "white",
+   "pink"
+  ],
+  "next_player": 0
+ },
+ "replay": false,
+ "fixture": {
+  "name": "snooker_pot",
+  "description": "Snooker: the white pots the pink in the top-left corner and follows it in.",
+  "game_type": "SNOOKER",
+  "table": "SNOOKER_GENERIC",
+  "ball_ids": [
+   "white",
+   "pink",
+   "red_01",
+   "red_02",
+   "black"
+  ],
+  "flags": {
+   "white": 1,
+   "pink": 1,
+   "red_01": 0,
+   "red_02": 0,
+   "black": 0
+  },
+  "sample_counts": {
+   "white": 99,
+   "pink": 52,
+   "red_01": 84,
+   "red_02": 84,
+   "black": 84
+  },
+  "frame_bytes": 13112
+ }
+}

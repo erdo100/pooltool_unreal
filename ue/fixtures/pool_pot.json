@@ -1,0 +1,136 @@
+{
+ "type": "shot",
+ "id": 1,
+ "re": 1,
+ "binary_follows": 1,
+ "index": 0,
+ "dt": 0.01,
+ "duration": 2.0963022957805295,
+ "events": [
+  {
+   "time": 0.0,
+   "type": "none",
+   "agents": [
+    {
+     "id": "dummy",
+     "type": "null"
+    }
+   ]
+  },
+  {
+   "time": 0.0,
+   "type": "stick_ball",
+   "agents": [
+    {
+     "id": "cue_stick",
+     "type": "cue"
+    },
+    {
+     "id": "cue",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.13700631537770974,
+   "type": "ball_ball",
+   "agents": [
+    {
+     "id": "cue",
+     "type": "ball"
+    },
+    {
+     "id": "1",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.18689363052979416,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "cue",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.21394294132797137,
+   "type": "ball_pocket",
+   "agents": [
+    {
+     "id": "1",
+     "type": "ball"
+    },
+    {
+     "id": "lb",
+     "type": "pocket"
+    }
+   ]
+  },
+  {
+   "time": 2.0963022957805295,
+   "type": "rolling_stationary",
+   "agents": [
+    {
+     "id": "cue",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 2.0963022957805295,
+   "type": "none",
+   "agents": [
+    {
+     "id": "dummy",
+     "type": "null"
+    }
+   ]
+  }
+ ],
+ "cue": {
+  "V0": 2.5,
+  "theta": 0.0,
+  "a": 0.0,
+  "b": 0.0,
+  "phi": 225.0,
+  "cue_ball": "cue"
+ },
+ "result": {
+  "player": "Player 1",
+  "legal": true,
+  "reason": "",
+  "turn_over": false,
+  "game_over": false,
+  "winner": null,
+  "score": {
+   "Player 1": 0
+  },
+  "potted": [
+   "1"
+  ],
+  "next_player": 0
+ },
+ "replay": false,
+ "fixture": {
+  "name": "pool_pot",
+  "description": "Pool: the cue ball pots the 1 ball in the lower-left corner pocket.",
+  "game_type": "NINEBALL",
+  "table": "SEVEN_FOOT_SHOWOOD",
+  "ball_ids": [
+   "cue",
+   "1"
+  ],
+  "flags": {
+   "cue": 0,
+   "1": 1
+  },
+  "sample_counts": {
+   "cue": 211,
+   "1": 38
+  },
+  "frame_bytes": 8064
+ }
+}

@@ -1,0 +1,341 @@
+{
+ "type": "shot",
+ "id": 1,
+ "re": 1,
+ "binary_follows": 1,
+ "index": 0,
+ "dt": 0.01,
+ "duration": 6.8861225931610175,
+ "events": [
+  {
+   "time": 0.0,
+   "type": "none",
+   "agents": [
+    {
+     "id": "dummy",
+     "type": "null"
+    }
+   ]
+  },
+  {
+   "time": 0.0,
+   "type": "stick_ball",
+   "agents": [
+    {
+     "id": "cue_stick",
+     "type": "cue"
+    },
+    {
+     "id": "white",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.2460504128529135,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.46025946949491026,
+   "type": "ball_linear_cushion",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    },
+    {
+     "id": "12",
+     "type": "linear_cushion_segment"
+    }
+   ]
+  },
+  {
+   "time": 0.6967378029615232,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.821433602857832,
+   "type": "ball_linear_cushion",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    },
+    {
+     "id": "9",
+     "type": "linear_cushion_segment"
+    }
+   ]
+  },
+  {
+   "time": 1.199447619535196,
+   "type": "ball_ball",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    },
+    {
+     "id": "red",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 1.2579400907522331,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 1.3152538374696396,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "red",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 1.7477308803756442,
+   "type": "ball_linear_cushion",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    },
+    {
+     "id": "3",
+     "type": "linear_cushion_segment"
+    }
+   ]
+  },
+  {
+   "time": 1.9597451499404386,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 3.1918191104356977,
+   "type": "ball_ball",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    },
+    {
+     "id": "yellow",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 3.277543964462626,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 3.2848020240201445,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "yellow",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 4.60883214607655,
+   "type": "ball_linear_cushion",
+   "agents": [
+    {
+     "id": "yellow",
+     "type": "ball"
+    },
+    {
+     "id": "12",
+     "type": "linear_cushion_segment"
+    }
+   ]
+  },
+  {
+   "time": 4.658251581485211,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "yellow",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 5.265769581308225,
+   "type": "ball_ball",
+   "agents": [
+    {
+     "id": "yellow",
+     "type": "ball"
+    },
+    {
+     "id": "red",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 5.277229342920851,
+   "type": "ball_linear_cushion",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    },
+    {
+     "id": "18",
+     "type": "linear_cushion_segment"
+    }
+   ]
+  },
+  {
+   "time": 5.288429796210599,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "red",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 5.29779107113583,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "yellow",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 5.327876345788757,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 6.360296162642567,
+   "type": "rolling_stationary",
+   "agents": [
+    {
+     "id": "red",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 6.4555399281462815,
+   "type": "rolling_stationary",
+   "agents": [
+    {
+     "id": "yellow",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 6.8861225931610175,
+   "type": "rolling_stationary",
+   "agents": [
+    {
+     "id": "white",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 6.8861225931610175,
+   "type": "none",
+   "agents": [
+    {
+     "id": "dummy",
+     "type": "null"
+    }
+   ]
+  }
+ ],
+ "cue": {
+  "V0": 3.0,
+  "phi": 62.0,
+  "theta": 0.0,
+  "a": 0.35,
+  "b": 0.2,
+  "cue_ball": "white"
+ },
+ "result": {
+  "player": "Player 1",
+  "legal": true,
+  "reason": "",
+  "turn_over": false,
+  "game_over": false,
+  "winner": null,
+  "score": {
+   "Player 1": 0
+  },
+  "potted": [],
+  "next_player": 0
+ },
+ "replay": false,
+ "fixture": {
+  "name": "threecushion_spin",
+  "description": "Three-cushion: white struck high-right with side spin, several cushions.",
+  "game_type": "THREECUSHION",
+  "table": "BILLIARD_WIP",
+  "ball_ids": [
+   "white",
+   "yellow",
+   "red"
+  ],
+  "flags": {
+   "white": 0,
+   "yellow": 0,
+   "red": 0
+  },
+  "sample_counts": {
+   "white": 690,
+   "yellow": 690,
+   "red": 690
+  },
+  "frame_bytes": 66376
+ }
+}
