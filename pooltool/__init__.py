@@ -18,6 +18,7 @@ considered.
 """
 
 from importlib.metadata import version
+from typing import TYPE_CHECKING
 
 __version__ = version("pooltool-billiards")
 
@@ -29,7 +30,6 @@ import pooltool.constants as constants
 import pooltool.events as events
 import pooltool.evolution as evolution
 import pooltool.game as game
-import pooltool.interact as interact
 import pooltool.layouts as layouts
 import pooltool.objects as objects
 import pooltool.physics as physics
@@ -41,7 +41,6 @@ import pooltool.utils as utils
 from pooltool.events import EventType
 from pooltool.evolution import continuize, interpolate_ball_states, simulate
 from pooltool.game.datatypes import GameType
-from pooltool.interact import Game, show
 from pooltool.layouts import generate_layout, get_rack
 from pooltool.objects import (
     Ball,
@@ -52,6 +51,29 @@ from pooltool.objects import (
 )
 from pooltool.ruleset import Player, get_ruleset
 from pooltool.system import MultiSystem, System
+
+if TYPE_CHECKING:
+    import pooltool.interact as interact
+    from pooltool.interact import Game, show
+else:
+    # The interactive interface needs Panda3D, so it is imported on first use of one of
+    # these names. Everything else here, the physics and the rules included, works
+    # without Panda3D. Type checkers see the imports above instead.
+    _INTERFACE_NAMES = ("interact", "Game", "show")
+
+    def __getattr__(name: str) -> object:
+        if name not in _INTERFACE_NAMES:
+            raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        from importlib import import_module
+
+        interact = import_module("pooltool.interact")
+        value = interact if name == "interact" else getattr(interact, name)
+        globals()[name] = value
+        return value
+
+    def __dir__() -> list[str]:
+        return sorted(set(globals()) | set(_INTERFACE_NAMES))
+
 
 __all__ = [
     "Ball",

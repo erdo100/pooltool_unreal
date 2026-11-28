@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
-
-import pooltool
+# model_dir is re-exported: the interface keeps importing it from here.
+from pooltool.resources import logo_dir, model_dir  # noqa: F401
 from pooltool.utils import panda_path
 
 menu_text_scale = 0.07
@@ -39,9 +38,6 @@ ball_highlight = {
     "shadow_scale_amplitude": 0.4,
 }
 
-model_dir: Path = Path(pooltool.__file__).parent / "models"
-
-logo_dir = Path(pooltool.__file__).parent / "logo"
 logo_paths = {
     "default": panda_path(logo_dir / "logo.png"),
     "small": panda_path(logo_dir / "logo_small.png"),
