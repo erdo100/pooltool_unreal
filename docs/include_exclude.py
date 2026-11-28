@@ -35,6 +35,8 @@ skip_dict: dict[str, list[str]] = {
         "pooltool.error",
         "pooltool.constants",
         "pooltool.main",
+        # Where the models and logos live; was in the skipped pooltool.ani until A1
+        "pooltool.resources",
         # API: pooltool.evolution
         "pooltool.evolution.continuous",
         # API: pooltool.events

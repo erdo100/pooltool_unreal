@@ -16,8 +16,8 @@ The reference implementation of sections 2 to 5 is `ptserver/protocol.py`,
 down. Where this text and the code disagree, say so in your report; do not quietly
 follow either.
 
-*Wave A merged on 2026-11-28* (`plan/wave-a/SUMMARY.md`): the optional fields, rules and
-functions the packages added are recorded below.
+*Wave A merged on 2026-11-28* (merge commits on `unreal`, reports in `plan/wave-a/`):
+the optional fields, rules and functions the packages added are recorded below.
 
 ---
 
@@ -503,9 +503,8 @@ player) implement exactly these, and the golden fixtures of A3 test them.
 Each package edits only its own files. Shared files are A2's; others ask through
 `needs_from_others`. Tests: `tests/ptserver/test_<topic>.py` of the package; reports:
 `plan/wave-a/<ID>.md`. Since the wave A merge the integrator owns `unreal`, this file,
-`tests/ptserver/conftest.py`, `tests/ptserver/test_integration.py` and
-`plan/wave-a/SUMMARY.md`, and may touch any file to make the packages fit; the table
-says who answers for what in wave A.
+`tests/ptserver/conftest.py` and `tests/ptserver/test_integration.py`, and may touch
+any file to make the packages fit; the table says who answers for what in wave A.
 
 | Package | Owns |
 |---|---|
