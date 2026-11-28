@@ -1,6 +1,14 @@
 // Owner: C3 (tables and balls). B1 wrote this stub; the members marked frozen are used by
 // other packages (C2 moves balls, C4/C8/C11/C12 find them). C3 adds the rest (mesh, ball
 // set materials).
+//
+// The actor's location is the ball's centre and its rotation is the ball's rotation (C2
+// sets both from the trajectory). The mesh is a child, scaled to the radius and turned by
+// a fixed rotation per ball id, as pooltool turns each ball's sphere at random (so the
+// numbers do not all face up). Models: the ball set's model of this id
+// (Scripts/import_balls_models.py, UPtBallSetData), pooltool's fallback (pooltool_pocket
+// "cue") for a ball without a set, and the engine's sphere in a plain colour when the
+// assets are missing.
 
 #pragma once
 
@@ -8,6 +16,9 @@
 #include "GameFramework/Actor.h"
 
 #include "PtBallActor.generated.h"
+
+class UStaticMesh;
+class UStaticMeshComponent;
 
 UCLASS()
 class POOLTOOLUE_API APtBallActor : public AActor
@@ -31,6 +42,32 @@ public:
 
 	/** Frozen: show or hide (pocketed, off the table). */
 	void SetOnTable(bool bOnTable);
+
+	// -- C3 ------------------------------------------------------------------------------
+
+	/** The ball set it was set up with (unset: none). */
+	const TOptional<FString>& GetBallSet() const { return BallSet; }
+
+	/** Whether it is shown (SetOnTable). */
+	bool IsOnTable() const { return bOnTable; }
+
+	UStaticMeshComponent* GetMesh() const { return Mesh; }
+
+	/** Whether the ball shows its set's model (false: the engine's sphere in a plain colour). */
+	bool HasModel() const { return bHasModel; }
+
+	/** The model for a ball: the set's data asset, else the naming convention; null if missing. */
+	static UStaticMesh* FindModel(const FString& Set, const FString& BallId);
+
+	/** The plain colour of a ball id when its model is missing (sRGB-ish, for the stand-in). */
+	static FLinearColor StandInColor(const FString& BallId);
+
+private:
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	bool bOnTable = true;
+	bool bHasModel = false;
 
 protected:
 	FString BallId;
