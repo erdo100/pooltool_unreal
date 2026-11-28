@@ -589,7 +589,7 @@ namespace
 		{
 			// A thin rectangular frame a little larger than the table, an LED strip under it.
 			FPtTableOutline Outline = F.Outline;
-			Outline.CornerAt = 0.0;
+			Outline.CornerAt = 1e6; // square corners at every distance
 			Outline.CornerRadius = 0.0;
 			const FVector2D Apron = F.ApronHalf();
 			const double Outer = Apron.X - F.Half.X + 8.0;
