@@ -10,7 +10,10 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RandomStream.h"
 #include "Table/PtBallSetData.h"
+#include "Table/PtPocketShadow.h"
 #include "Table/PtTableMaterials.h"
+#include "Table/PtTableSubsystem.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -18,6 +21,9 @@ namespace
 	const TCHAR* FallbackSet = TEXT("pooltool_pocket");
 	const TCHAR* FallbackId = TEXT("cue");
 	const TCHAR* EngineSphere = TEXT("/Engine/BasicShapes/Sphere.Sphere");
+	const TCHAR* EnginePlane = TEXT("/Engine/BasicShapes/Plane.Plane");
+	/** D4's translucent disc (Scripts/import_pocket_materials.py); parameter Strength. */
+	const TCHAR* ShadowMaterialPath = TEXT("/Game/PoolTool/Materials/M_PtContactShadow.M_PtContactShadow");
 	/** The engine sphere's radius in centimetres. */
 	constexpr double EngineSphereRadius = 50.0;
 
@@ -72,6 +78,105 @@ APtBallActor::APtBallActor()
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetGenerateOverlapEvents(false);
 	Mesh->SetCanEverAffectNavigation(false);
+
+	// D4: the contact shadow, a flat disc in world space under the ball (PtPocketShadow.h).
+	ContactShadow = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ContactShadow"));
+	ContactShadow->SetupAttachment(RootComponent);
+	ContactShadow->SetMobility(EComponentMobility::Movable);
+	ContactShadow->SetUsingAbsoluteLocation(true);
+	ContactShadow->SetUsingAbsoluteRotation(true);
+	ContactShadow->SetUsingAbsoluteScale(true);
+	ContactShadow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ContactShadow->SetGenerateOverlapEvents(false);
+	ContactShadow->SetCanEverAffectNavigation(false);
+	ContactShadow->SetCastShadow(false);
+	ContactShadow->SetVisibility(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(EnginePlane);
+	if (Plane.Succeeded())
+	{
+		ContactShadow->SetStaticMesh(Plane.Object);
+	}
+}
+
+void APtBallActor::SetUpContactShadow()
+{
+	// Not in PostInitializeComponents: a world that was not initialised for play (the
+	// automation tests') never calls it. SetBall, which every spawn is followed by, does this.
+	if (bShadowSetUp)
+	{
+		return;
+	}
+	bShadowSetUp = true;
+	if (RootComponent != nullptr)
+	{
+		RootComponent->TransformUpdated.AddUObject(this, &APtBallActor::OnBallMoved);
+	}
+	if (UMaterialInterface* Parent = Cast<UMaterialInterface>(PtTableMaterials::LoadIfExists(ShadowMaterialPath)))
+	{
+		ShadowMaterial = UMaterialInstanceDynamic::Create(Parent, this);
+		ContactShadow->SetMaterial(0, ShadowMaterial);
+	}
+	else
+	{
+		static bool bWarned = false;
+		if (!bWarned)
+		{
+			bWarned = true;
+			PtTableMaterials::LogMissing(FString::Printf(TEXT("[Table] %s is missing (run ue\\tools\\rebuild_assets.ps1): balls have no contact shadow"), ShadowMaterialPath));
+		}
+	}
+}
+
+void APtBallActor::OnBallMoved(USceneComponent* /*Updated*/, EUpdateTransformFlags /*Flags*/, ETeleportType /*Teleport*/)
+{
+	UpdateContactShadow();
+}
+
+void APtBallActor::HideContactShadow()
+{
+	bShadowVisible = false;
+	ShadowStrength = 0.0f;
+	if (ContactShadow != nullptr && ContactShadow->IsVisible())
+	{
+		ContactShadow->SetVisibility(false);
+	}
+}
+
+void APtBallActor::UpdateContactShadow()
+{
+	const UPtTableSubsystem* Tables = GetWorld() != nullptr ? GetWorld()->GetSubsystem<UPtTableSubsystem>() : nullptr;
+	const PtPocket::FShadowScene* Scene = Tables != nullptr ? Tables->GetShadowScene() : nullptr;
+	if (Scene == nullptr || ShadowMaterial == nullptr || ContactShadow->GetStaticMesh() == nullptr || RadiusCm <= 0.0)
+	{
+		HideContactShadow();
+		return;
+	}
+	const PtPocket::FContactShadow Shadow = PtPocket::ComputeContactShadow(*Scene, GetActorLocation(), RadiusCm);
+	if (!Shadow.bVisible)
+	{
+		HideContactShadow();
+		return;
+	}
+	// A ball rolling on the cloth only slides its disc: scale and strength change with height.
+	const bool bResize = !bShadowVisible || !FMath::IsNearlyEqual(Shadow.Radius, ShadowRadius, 1e-4);
+	const bool bFade = !bShadowVisible || !FMath::IsNearlyEqual(Shadow.Strength, ShadowStrength, 1e-4f);
+	bShadowVisible = true;
+	ShadowStrength = Shadow.Strength;
+	ShadowRadius = Shadow.Radius;
+	// The engine's plane is 100 x 100 cm.
+	ContactShadow->SetWorldLocation(Shadow.Location);
+	if (bResize)
+	{
+		ContactShadow->SetWorldScale3D(FVector(Shadow.Radius * 2.0 / 100.0, Shadow.Radius * 2.0 / 100.0, 1.0));
+	}
+	if (bFade)
+	{
+		ShadowMaterial->SetScalarParameterValue(TEXT("Strength"), Shadow.Strength);
+	}
+	if (!ContactShadow->IsVisible())
+	{
+		ContactShadow->SetVisibility(true);
+	}
 }
 
 UStaticMesh* APtBallActor::FindModel(const FString& Set, const FString& Id)
@@ -149,6 +254,7 @@ FLinearColor APtBallActor::StandInColor(const FString& Id)
 
 void APtBallActor::SetBall(const FString& InBallId, const TOptional<FString>& InBallSet, double RadiusMetres)
 {
+	SetUpContactShadow();
 	BallId = InBallId;
 	BallSet = InBallSet;
 	RadiusCm = RadiusMetres * PoolToolCore::CentimetresPerMetre;
@@ -178,6 +284,7 @@ void APtBallActor::SetBall(const FString& InBallId, const TOptional<FString>& In
 	}
 	Mesh->SetRelativeScale3D(FVector(RadiusCm / ModelRadius));
 	Mesh->SetRelativeRotation(OrientationFor(BallId));
+	UpdateContactShadow();
 }
 
 void APtBallActor::SetOnTable(bool bInOnTable)

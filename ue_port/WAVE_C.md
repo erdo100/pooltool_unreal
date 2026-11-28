@@ -222,6 +222,13 @@ that exist after wave C: `Core`, `Table` (options in `PtTableSubsystem.h`), `Cue
 -PtGameType=<GAMETYPE>` starts that game at once, without the menu, and logs `[Game] demo
 ready` at its first aim; with `-PtMock` or with the real server). C14's export is
 exercised with `-PtMock -PtMode=export` (the mock requests pool_pot) and its GPU tests.
+Added in wave D (D4): `Pocket` (`Private/Table/PtPocketDemo.h` lists the options): a golden
+shot (`-PtDemoShot=pool_pot|snooker_pot|pool_off_table`) played on its table, seeked to
+chosen times (`-PtDemoTimes=`), a camera at the pocket, over the flight or following the
+highest ball (`-PtDemoView=pocket|low|wide|flight|top|air`, `-PtDemoCam=`), one
+`[Pocket] frame <n> t=<time>` log line per picture: `screenshot.ps1 -WaitLog '[Pocket]
+frame' -EachLog -Count <n> -WaitSeconds 0 -WaitFrames 2 -GameArgs '-PtMock -PtDemo=Pocket
+...'`.
 
 - Its subsystem overrides `OnWorldBeginPlay(UWorld&)`, returns unless
   `World.IsGameWorld()` and the command line has `-PtDemo=<Area>`
