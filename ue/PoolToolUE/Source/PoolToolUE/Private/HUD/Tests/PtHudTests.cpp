@@ -11,6 +11,7 @@
 #include "HUD/PtHudSubsystem.h"
 #include "HUD/PtHudWidget.h"
 #include "Widgets/SWidget.h"
+#include "Widgets/Text/STextBlock.h"
 
 namespace
 {
@@ -231,7 +232,7 @@ bool FPtHudWidgetTest::RunTest(const FString& Parameters)
 	// the logic and the screenshots the look).
 	if (!FSlateApplication::IsInitialized())
 	{
-		AddInfo(TEXT("Slate is not initialised: widget construction skipped"));
+		AddWarning(TEXT("skipped: Slate is not initialised, the HUD widget was not built"));
 		return true;
 	}
 	FPtTestWorld TestWorld;
@@ -248,6 +249,46 @@ bool FPtHudWidgetTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Slate widget is valid"), Slate->GetType() != NAME_None);
 	Model->SetState(SampleState());
 	Widget->Refresh();
+
+	// Wave E (E3.14): the widget shows the model's values, read from its text blocks.
+	TFunction<void(const TSharedRef<SWidget>&, TArray<FString>&)> Collect = [&Collect](const TSharedRef<SWidget>& Node, TArray<FString>& Out)
+	{
+		if (Node->GetType() == FName(TEXT("STextBlock")))
+		{
+			Out.Add(StaticCastSharedRef<STextBlock>(Node)->GetText().ToString());
+		}
+		FChildren* Children = Node->GetChildren();
+		for (int32 Index = 0; Children != nullptr && Index < Children->Num(); ++Index)
+		{
+			Collect(Children->GetChildAt(Index), Out);
+		}
+	};
+	auto Shows = [&Collect, &Slate](const FString& Wanted)
+	{
+		TArray<FString> Texts;
+		Collect(Slate, Texts);
+		return Texts.ContainsByPredicate([&Wanted](const FString& Text) { return Text.Contains(Wanted); });
+	};
+	auto Count = [&Collect, &Slate](const FString& Wanted)
+	{
+		TArray<FString> Texts;
+		Collect(Slate, Texts);
+		return Texts.FilterByPredicate([&Wanted](const FString& Text) { return Text == Wanted; }).Num();
+	};
+	TestTrue(TEXT("shows Ann"), Count(TEXT("Ann")) > 0);
+	TestTrue(TEXT("shows Bob"), Count(TEXT("Bob")) > 0);
+	TestTrue(TEXT("shows Ann's score"), Count(TEXT("3")) > 0);
+	TestTrue(TEXT("shows Bob's score"), Count(TEXT("2.5")) > 0);
+	TestTrue(TEXT("shows the stats line"), Shows(TEXT("Inning 4")));
+	TestTrue(TEXT("shows who is to play"), Shows(TEXT("Bob to play")));
+	TestTrue(TEXT("shows the log line"), Shows(TEXT("Bob is up!")));
+	const int32 SixesBefore = Count(TEXT("6")); // key caps in the help may read "6" too
+	FPtState Changed = SampleState();
+	Changed.Scores.Add(TEXT("Bob"), 6.0);
+	Model->SetState(Changed);
+	Widget->Refresh();
+	TestEqual(TEXT("the new score is shown"), Count(TEXT("6")), SixesBefore + 1);
+	TestEqual(TEXT("the old score is gone"), Count(TEXT("2.5")), 0);
 	return true;
 }
 

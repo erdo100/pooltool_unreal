@@ -67,6 +67,11 @@ FString UPtBallSetData::MeshPath(const FString& Set, const FString& ModelId)
 	return FString::Printf(TEXT("/Game/PoolTool/Balls/%s/SM_%s.SM_%s"), *Set, *ModelId, *ModelId);
 }
 
+FString APtBallActor::GetContactShadowMaterialPath()
+{
+	return ShadowMaterialPath;
+}
+
 APtBallActor::APtBallActor()
 {
 	PrimaryActorTick.bCanEverTick = false;

@@ -17,6 +17,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "BallInHand/PtBallInHandArea.h"
 #include "Core/PtLog.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -98,6 +99,11 @@ namespace PtLinkServerTest
 		/** t.MaxFPS before the test. */
 		float SavedMaxFps = 0.0f;
 
+		// Ball in hand and calls (wave E).
+		TOptional<TPtReply<FPtPlaceCueBallAck>> PlaceReply;
+		TOptional<TPtReply<FPtCallShotAck>> CallReply;
+		FPtVec2 PlacedAt;
+
 		// Viewer and export: the Python peer and what it asked for.
 		TUniquePtr<FPtServerProcess> Peer;
 		int32 Quits = 0;
@@ -120,7 +126,7 @@ namespace PtLinkServerTest
 			Test->AddInfo(Line);
 		}
 
-		void NewGame(const FString& GameType)
+		void NewGame(const FString& GameType, bool bEnforceRules = false)
 		{
 			StateReply.Reset();
 			StatesBefore = StateEvents.Num();
@@ -128,6 +134,7 @@ namespace PtLinkServerTest
 			FPtNewGame Request;
 			Request.GameType = GameType;
 			Request.Players = TArray<FPtPlayer>{{TEXT("Ann")}, {TEXT("Bob")}};
+			Request.bEnforceRules = bEnforceRules;
 			Link->NewGame(Request, [this](const TPtReply<FPtState>& Reply)
 			{
 				StateReply = Reply;
@@ -174,7 +181,7 @@ namespace PtLinkServerTest
 			const FPtState& State = StateReply->Value.GetValue();
 			Test->TestEqual(GameType + TEXT(": game type"), State.GameType, GameType);
 			Test->TestTrue(GameType + TEXT(": table and session"), State.Table.IsSet() && State.Session.IsSet());
-			Test->TestTrue(GameType + TEXT(": balls"), State.Balls.Num() >= 3);
+			Test->TestTrue(GameType + TEXT(": balls"), State.Balls.Num() >= 2);
 			Test->TestEqual(GameType + TEXT(": link keeps the session"), Link->GetSession().Get(FString()), State.Session.Get(FString(TEXT("?"))));
 			return true;
 		}
@@ -350,6 +357,95 @@ namespace PtLinkServerTest
 		}, true));
 	}
 
+	/**
+	 * Wave E (E3.3): a game that opens with ball in hand (eight-ball, snooker): place the cue
+	 * ball on the border of the area C11 offers (PtBallInHandArea::Clamp of a point outside
+	 * it), which the real server must accept; for eight-ball also a foul and then a call, as
+	 * C12 sends it. The real acks and the state after a foul go through the link's parsers.
+	 */
+	void AddBallInHandAndCall(const TSharedRef<FContext>& Context, const FString& GameType, bool bFoulAndCall)
+	{
+		// With the rules: the break's ball in hand is behind the head string, and a foul gives a call.
+		ADD_LATENT_AUTOMATION_COMMAND(FDo(Context, [Context, GameType] { Context->NewGame(GameType, true); }));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Context, GameType + TEXT(" new_game answer"), 240.0, [Context] { return Context->StateReply.IsSet(); }));
+		ADD_LATENT_AUTOMATION_COMMAND(FDo(Context, [Context, GameType]
+		{
+			if (!Context->CheckNewGame(GameType))
+			{
+				return;
+			}
+			const FPtState& State = Context->StateReply->Value.GetValue();
+			Context->Kept = State;
+			const FPtBallInHandArea Area = FPtBallInHandArea::Make(State.BallInHand, State.Table.GetValue());
+			const FPtBall* Cue = State.Balls.FindByPredicate([&State](const FPtBall& Ball) { return Ball.Id == State.CueBall; });
+			if (!Area.IsValid() || Cue == nullptr)
+			{
+				Context->Abort(FString::Printf(TEXT("%s: no ball in hand at the start (%s)"), *GameType, *State.BallInHand));
+				return;
+			}
+			const FPtVec2 Outside = Area.Kind == EPtBallInHandKind::Semicircle ? FPtVec2{Area.Center.X, Area.Center.Y - 2.0 * Area.Radius}
+				: FPtVec2{Area.W / 2.0, Area.L / 2.0};
+			FPtPlaceCueBall Request;
+			Request.Pos = Area.Clamp(Outside, Cue->Radius);
+			Context->PlacedAt = Request.Pos;
+			Context->PlaceReply.Reset();
+			FContext* Raw = &Context.Get();
+			Context->Link->PlaceCueBall(Request, [Raw](const TPtReply<FPtPlaceCueBallAck>& Reply) { Raw->PlaceReply = Reply; });
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Context, GameType + TEXT(" place_cue_ball ack"), 60.0, [Context] { return Context->PlaceReply.IsSet(); }));
+		ADD_LATENT_AUTOMATION_COMMAND(FDo(Context, [Context, GameType]
+		{
+			const TPtReply<FPtPlaceCueBallAck>& Reply = Context->PlaceReply.GetValue();
+			if (!Context->Test->TestTrue(GameType + TEXT(": place_cue_ball answered"), Reply.IsOk()))
+			{
+				Context->Abort(FString::Printf(TEXT("%s: place_cue_ball failed: %s"), *GameType, *Reply.Error.Message));
+				return;
+			}
+			const FPtPlaceCueBallAck& Ack = Reply.Value.GetValue();
+			const double R = Context->Kept->BallRadius > 0.0 ? Context->Kept->BallRadius : 0.0;
+			Context->Test->TestTrue(FString::Printf(TEXT("%s: the server takes the border spot C11 offers (%.6f, %.6f): %s"), *GameType,
+				Context->PlacedAt.X, Context->PlacedAt.Y, *Ack.Reason), Ack.bOk);
+			Context->Test->TestTrue(GameType + TEXT(": placed with z = radius"), Ack.Pos.IsSet() && R > 0.0 && FMath::IsNearlyEqual(Ack.Pos->Z, R, 1e-9));
+		}));
+		if (!bFoulAndCall)
+		{
+			return;
+		}
+		// A foul (a slow stroke toward the head cushion touches nothing), then the call the state asks for.
+		ADD_LATENT_AUTOMATION_COMMAND(FDo(Context, [Context] { Context->Shoot(0.1, 270.0, 0.0); }));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Context, GameType + TEXT(" foul and its state"), 120.0,
+			[Context] { return Context->ShotReply.IsSet() && (!Context->ShotReply->IsOk() || Context->StateEvents.Num() > Context->StatesBefore); }));
+		ADD_LATENT_AUTOMATION_COMMAND(FDo(Context, [Context, GameType]
+		{
+			if (!Context->ShotReply->IsOk())
+			{
+				Context->Abort(FString::Printf(TEXT("%s: the foul shot failed: %s"), *GameType, *Context->ShotReply->Error.Message));
+				return;
+			}
+			Context->Test->TestFalse(GameType + TEXT(": a foul"), Context->ShotReply->Value->Result.IsSet() && Context->ShotReply->Value->Result->bLegal);
+			const FPtState& After = Context->StateEvents.Last();
+			Context->Test->TestEqual(GameType + TEXT(": ball in hand anywhere after the foul"), After.BallInHand, FString(PtProtocol::BallInHand::Anywhere));
+			if (!Context->Test->TestTrue(GameType + TEXT(": a call is required"), After.bCallShot && After.LegalTargets.Num() > 0))
+			{
+				Context->bAborted = true;
+				return;
+			}
+			FPtCallShot Call;
+			Call.Ball = After.LegalTargets[0];
+			Call.Pocket = Context->Kept->Table->Pockets[0].Id;
+			Context->CallReply.Reset();
+			FContext* Raw = &Context.Get();
+			Context->Link->CallShot(Call, [Raw](const TPtReply<FPtCallShotAck>& Reply) { Raw->CallReply = Reply; });
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Context, GameType + TEXT(" call_shot ack"), 60.0, [Context] { return Context->CallReply.IsSet(); }));
+		ADD_LATENT_AUTOMATION_COMMAND(FDo(Context, [Context, GameType]
+		{
+			const TPtReply<FPtCallShotAck>& Reply = Context->CallReply.GetValue();
+			Context->Test->TestTrue(GameType + TEXT(": call accepted: ") + (Reply.IsOk() ? Reply.Value->Reason : Reply.Error.Message),
+				Reply.IsOk() && Reply.Value->bOk);
+		}));
+	}
+
 	/** new_game, then shoot from the rack: notes the times; keeps the state and shot. */
 	void AddGameAndShot(const TSharedRef<FContext>& Context, const FString& GameType, double V0, double Phi, double B, const FString& Label)
 	{
@@ -416,6 +512,12 @@ bool FPtLinkServerGameTest::RunTest(const FString& Parameters)
 		AddGameAndShot(Context, TEXT("THREECUSHION"), 3.5, 80.0, 0.2, Round);
 		AddGameAndShot(Context, TEXT("NINEBALL"), 6.0, 90.0, 0.0, Round);
 	}
+	// Wave E: the other three game types from the rack, and what C11 and C12 send.
+	AddGameAndShot(Context, TEXT("SUMTOTHREE"), 3.0, 90.0, 0.0, TEXT("from the rack"));
+	AddBallInHandAndCall(Context, TEXT("EIGHTBALL"), true);
+	AddBallInHandAndCall(Context, TEXT("SNOOKER"), false);
+	AddGameAndShot(Context, TEXT("EIGHTBALL"), 6.0, 90.0, 0.0, TEXT("from the rack"));
+	AddGameAndShot(Context, TEXT("SNOOKER"), 6.0, 90.0, 0.0, TEXT("from the rack"));
 
 	// replay answers the same shot again, with replay: true and the same frame.
 	ADD_LATENT_AUTOMATION_COMMAND(FDo(Context, [Context] { Context->Replay(0); }));

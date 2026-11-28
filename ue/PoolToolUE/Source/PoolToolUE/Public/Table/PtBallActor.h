@@ -64,6 +64,9 @@ public:
 	/** The plain colour of a ball id when its model is missing (sRGB-ish, for the stand-in). */
 	static FLinearColor StandInColor(const FString& BallId);
 
+	/** D4's contact shadow material (Scripts/import_pocket_materials.py); for the asset path test. */
+	static FString GetContactShadowMaterialPath();
+
 	// -- D4 ------------------------------------------------------------------------------
 
 	/**

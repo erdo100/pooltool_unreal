@@ -9,8 +9,8 @@ Holds one ue-build lock slot for the whole run, builds the editor target increme
       -nullrhi -unattended -nopause -nosplash -NoSound -ReportExportPath=<dir>
 no window, no GPU, no Python server. It reads the report (index.json), prints every
 failed test with its errors, and exits with
-  0  every test passed (warnings allowed)
-  1  a test failed
+  0  every test passed (warnings allowed, but see "skipped" below)
+  1  a test failed, or a test was skipped that must not be
   2  no test ran, the editor crashed or timed out, or no report was written
   3  no lock slot in time, or the build failed
 Logs and reports go to ue\PoolToolUE\Saved\Automation\<time>-<pid>\.
@@ -21,15 +21,23 @@ PoolToolGpu (tests that need a GPU are named PoolToolGpu.<Area>.<Test>, so the h
 run never picks them up).
 
 -Python <python.exe> sets POOLTOOL_PYTHON for the editor, so the link's server tests
-(PoolToolUE.Link.Server.*, C1) start the real ptserver with it; without it (or an
-inherited POOLTOOL_PYTHON) they skip with a warning. -Python venv takes the checkout's .venv.
+(PoolToolUE.Link.Server.*, C1) start the real ptserver with it. -Python venv takes the
+checkout's .venv, and is the default when the checkout has one (wave E); -NoPython runs
+without it.
+
+Skipped tests (wave E): a test that cannot run says so with a warning that starts with
+"skipped:". Such a warning fails the run (exit 1) unless -AllowSkip is given, with one
+exception: "skipped: no Content/" (PoolToolUE.Assets.Paths in a worktree whose assets were
+never built) fails only with -RequireContent. Before wave E the server tests passed with
+their skip warning, so a plain run never talked to the real server.
 
 .EXAMPLE
 ue\tools\run_tests.ps1                                   # every PoolToolUE test
 ue\tools\run_tests.ps1 -Filter PoolToolUE.Playback       # one package's tests
 ue\tools\run_tests.ps1 -NoBuild -Filter PoolToolUE.Core.Units
 ue\tools\run_tests.ps1 -Gpu -Filter PoolToolGpu.Export    # rendering tests of one package
-ue\tools\run_tests.ps1 -Python venv                       # also the server tests with the real ptserver
+ue\tools\run_tests.ps1 -Python venv                       # the server tests with the real ptserver (the default with a .venv)
+ue\tools\run_tests.ps1 -NoPython -AllowSkip               # a worktree without a .venv
 #>
 param(
     [string]$Filter = '',
@@ -39,6 +47,9 @@ param(
     [int]$TimeoutMinutes = 20,
     [int]$LockTimeoutSeconds = 7200,
     [string]$Python = '',
+    [switch]$NoPython,
+    [switch]$AllowSkip,
+    [switch]$RequireContent,
     [string[]]$ExtraArgs = @()
 )
 
@@ -46,6 +57,10 @@ param(
 . (Join-Path $PSScriptRoot 'lock_lib.ps1')
 
 if ($Filter -eq '') { if ($Gpu) { $Filter = 'PoolToolGpu' } else { $Filter = 'PoolToolUE' } }
+if ($Python -eq '' -and -not $NoPython -and (Test-Path -LiteralPath (Join-Path $PtRepoRoot '.venv\Scripts\python.exe'))) {
+    $Python = 'venv'
+}
+if ($NoPython) { $Python = ''; Remove-Item Env:POOLTOOL_PYTHON -ErrorAction SilentlyContinue }
 if ($Python -eq 'venv') { $Python = Join-Path $PtRepoRoot '.venv\Scripts\python.exe' }
 if ($Python) {
     if (-not (Test-Path -LiteralPath $Python)) { Write-Host "run_tests: no Python at $Python"; exit 3 }
@@ -86,10 +101,28 @@ function Invoke-Tests {
             }
         }
     }
-    Write-Host ("run_tests: {0} passed, {1} with warnings, {2} failed, {3} not run of {4}; editor {5} s, exit {6}" -f `
-        $report.succeeded, $report.succeededWithWarnings, $report.failed, $report.notRun, $total, $run.Seconds, $run.ExitCode)
+    # Skips (wave E): warnings that start with "skipped:".
+    $fatalSkips = @()
+    $skips = 0
+    foreach ($test in $report.tests) {
+        foreach ($entry in $test.entries) {
+            if ($entry.event.type -ne 'Warning' -or -not ($entry.event.message -match '^skipped:')) { continue }
+            $skips++
+            $isContent = $entry.event.message -match '^skipped: no Content/'
+            if (($isContent -and $RequireContent) -or (-not $isContent -and -not $AllowSkip)) {
+                $fatalSkips += ('{0}: {1}' -f $test.fullTestPath, $entry.event.message)
+            }
+        }
+    }
+    Write-Host ("run_tests: {0} passed, {1} with warnings, {2} failed, {3} not run of {4}; {5} skipped; editor {6} s, exit {7}" -f `
+        $report.succeeded, $report.succeededWithWarnings, $report.failed, $report.notRun, $total, $skips, $run.Seconds, $run.ExitCode)
     if ($total -eq 0 -or $run.TimedOut) { return 2 }
     if ($report.failed -gt 0 -or $report.notRun -gt 0) { return 1 }
+    if ($fatalSkips.Count -gt 0) {
+        Write-Host 'run_tests: tests were skipped (-AllowSkip accepts that; -Python venv runs the server tests):'
+        $fatalSkips | ForEach-Object { Write-Host ('  ' + $_) }
+        return 1
+    }
     if ($run.ExitCode -ne 0) { Write-Host 'run_tests: every test passed but the editor exited with an error'; return 2 }
     return 0
 }

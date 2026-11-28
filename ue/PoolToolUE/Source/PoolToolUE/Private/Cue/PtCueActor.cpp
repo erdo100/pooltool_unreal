@@ -27,6 +27,20 @@ namespace PtCueModel
 	};
 }
 
+TArray<FString> APtCueActor::GetModelPaths()
+{
+	TArray<FString> Paths;
+	for (const TCHAR* Path : PtCueModel::PoolMeshes)
+	{
+		Paths.Add(Path);
+	}
+	for (const TCHAR* Path : PtCueModel::SnookerMeshes)
+	{
+		Paths.Add(Path);
+	}
+	return Paths;
+}
+
 APtCueActor::APtCueActor()
 {
 	PrimaryActorTick.bCanEverTick = false;

@@ -61,6 +61,9 @@ public:
 	/** The tip in world centimetres (the actor's location). */
 	FVector GetTipLocation() const { return GetActorLocation(); }
 
+	/** Every cue mesh the actor loads (Scripts/import_cue_models.py); for the asset path test. */
+	static TArray<FString> GetModelPaths();
+
 	/** Unit vector from the tip toward the butt, in the world. */
 	FVector GetAxisDirection() const { return GetActorForwardVector(); }
 

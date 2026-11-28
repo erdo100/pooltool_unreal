@@ -218,7 +218,7 @@ bool FPtViewerPlaybackKeysTest::RunTest(const FString& Parameters)
 	Input->OnTogglePause.Broadcast();
 	TestFalse(TEXT("no shot, no pause"), Playback->IsPaused());
 
-	Link->SimulateShow({TEXT("threecushion_spin")}, false, TEXT("keys"));
+	Link->SimulateShow({TEXT("threecushion_spin"), TEXT("pool_pot")}, false, TEXT("keys"));
 	Link->Flush();
 	TestTrue(TEXT("open"), Viewer->IsOpen());
 
@@ -245,9 +245,28 @@ bool FPtViewerPlaybackKeysTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("speed has a floor"), Playback->GetSpeed() > 0.0 && Playback->GetSpeed() <= 0.125);
 
-	// The speed stays when the next shot starts.
+	// The speed stays when the scene is rebuilt and when the next shot starts (E3.13: compare
+	// with the speed the player chose, not with the viewer's own copy, which would follow a reset).
+	const double Chosen = Playback->GetSpeed();
+	TestEqual(TEXT("the slowest speed"), Chosen, 0.125);
 	Viewer->SetParallel(true);
-	TestEqual(TEXT("speed kept"), Playback->GetSpeed(), Viewer->GetSpeed());
+	TestEqual(TEXT("speed kept in parallel mode"), Playback->GetSpeed(), Chosen);
+	TestEqual(TEXT("the viewer keeps it too"), Viewer->GetSpeed(), Chosen);
+	Viewer->SetParallel(false);
+	Input->OnNextShot.Broadcast();
+	TestEqual(TEXT("the next shot"), Viewer->GetCurrentShot(), 1);
+	TestEqual(TEXT("speed kept for the next shot"), Playback->GetSpeed(), Chosen);
+
+	// Wave D's keys (E3.5): Enter toggles parallel mode, the arrows scrub.
+	Input->OnToggleParallel.Broadcast();
+	TestTrue(TEXT("Enter: parallel"), Viewer->IsParallel());
+	Input->OnToggleParallel.Broadcast();
+	TestFalse(TEXT("Enter again: one shot"), Viewer->IsParallel());
+	Playback->Seek(0.2);
+	Input->OnScrub.Broadcast(0.3);
+	TestNearlyEqual(TEXT("scrubbed forward"), Playback->GetTime(), 0.5, 1e-9);
+	Input->OnScrub.Broadcast(-100.0);
+	TestEqual(TEXT("scrubbed back to the start"), Playback->GetTime(), 0.0);
 
 	Playback->Seek(1.0);
 	Input->OnRewind.Broadcast();
