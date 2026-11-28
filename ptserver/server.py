@@ -1,0 +1,667 @@
+"""The WebSocket server core: bind, accept, read, dispatch, answer.
+
+The server knows the envelope of protocol v1 (``ue_port/CONTRACT.md``) and nothing
+about billiards. Handler modules add the message types: each has an
+``install(server)`` function that calls :meth:`Server.register` (and may add to
+:attr:`Server.welcome_fields`). :data:`INSTALLERS` lists them; a listed module that does
+not exist yet is skipped.
+
+Per connection, incoming requests are handled one after another, in the order they
+arrive, so a ``shoot`` never overtakes the ``place_cue_ball`` before it. Answers to
+requests the server itself sent (``show``, ``render_frames``) are matched by ``re``
+while a handler waits for them, so a handler may await :meth:`Connection.request`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import importlib
+import itertools
+import logging
+import os
+import sys
+import threading
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Coroutine,
+    Mapping,
+    Sequence,
+)
+from importlib.metadata import PackageNotFoundError, version
+from typing import Any, TypeVar, final
+
+from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosed
+
+import ptserver
+from ptserver import protocol as P
+
+log = logging.getLogger("ptserver")
+
+T = TypeVar("T")
+
+INSTALLERS: tuple[str, ...] = (
+    "ptserver.game",
+    "ptserver.session",
+    "ptserver.viewer",
+    "ptserver.frames",
+)
+"""Modules whose ``install(server)`` adds handlers, called in this order."""
+
+BLAS_THREAD_VARIABLES = (
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "OMP_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+)
+
+
+class Message:
+    """A received message: the decoded JSON object and the binary messages after it"""
+
+    __slots__ = ("binaries", "data")
+
+    def __init__(self, data: dict[str, Any], binaries: Sequence[bytes] = ()) -> None:
+        self.data = data
+        self.binaries = list(binaries)
+
+    @property
+    def type(self) -> str:
+        return self.data[P.TYPE]
+
+    @property
+    def id(self) -> int | None:
+        return self.data.get(P.ID)
+
+    @property
+    def re(self) -> int | None:
+        return self.data.get(P.RE)
+
+    def __getitem__(self, key: str) -> Any:
+        return self.data[key]
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self.data.get(key, default)
+
+    def __repr__(self) -> str:
+        return f"Message({self.data!r}, binaries={len(self.binaries)})"
+
+
+Handler = Callable[["Connection", Message], Awaitable[None]]
+"""Answers one message type. Raise :class:`ptserver.protocol.ProtocolError` to answer
+with an ``error``; any other exception is answered with ``error`` code ``internal``."""
+
+WelcomeFields = Callable[["Connection"], Mapping[str, Any]]
+"""Adds fields to ``welcome``; called once per connection after a valid ``hello``."""
+
+
+class Connection:
+    """One connected Unreal client"""
+
+    _counter = itertools.count(1)
+
+    def __init__(self, server: Server, ws: ServerConnection) -> None:
+        self.server = server
+        self.ws = ws
+        self.number = next(Connection._counter)
+        self.mode: str | None = None
+        """Set from ``hello``; ``None`` until then."""
+        self.client = ""
+        """The ``client`` text from ``hello``."""
+        self.state: dict[str, Any] = {}
+        """Scratch space for handlers, per connection. Server-wide state goes into
+        :attr:`Server.state`."""
+        self.welcomed = asyncio.Event()
+        self._owes_ready = False
+        self._send_lock = asyncio.Lock()
+        self._request_ids = itertools.count(1)
+        self._pending: dict[int, asyncio.Queue[Message | BaseException]] = {}
+
+    async def send(
+        self, msg: Mapping[str, Any], binaries: Sequence[bytes] = ()
+    ) -> None:
+        """Send a message, then its binary messages, with nothing in between"""
+        data = dict(msg)
+        if binaries:
+            data[P.BINARY_FOLLOWS] = len(binaries)
+        text = P.encode(data)
+        async with self._send_lock:
+            await self.ws.send(text)
+            for blob in binaries:
+                await self.ws.send(bytes(blob))
+
+    async def reply(
+        self,
+        request: Message,
+        msg: Mapping[str, Any],
+        binaries: Sequence[bytes] = (),
+    ) -> None:
+        """Send ``msg`` as the answer to ``request`` (sets ``re``)"""
+        data = dict(msg)
+        if request.id is not None:
+            data[P.RE] = request.id
+        await self.send(data, binaries)
+
+    async def send_error(self, code: str, message: str, re: int | None = None) -> None:
+        await self.send(P.error(code, message, re))
+
+    async def request(
+        self,
+        msg: Mapping[str, Any],
+        binaries: Sequence[bytes] = (),
+        timeout: float | None = None,
+    ) -> Message:
+        """Send a request to Unreal and wait for the message that answers it
+
+        For an answer in several parts (``more: true``), use :meth:`request_parts`.
+
+        Raises:
+            ptserver.protocol.RemoteError: Unreal answered with ``error``.
+            TimeoutError: no answer within ``timeout`` seconds.
+            ConnectionClosed: the connection closed before the answer came.
+        """
+        request_id, parts = await self._send_request(msg, binaries)
+        try:
+            return await self._next_part(parts, timeout)
+        finally:
+            self._pending.pop(request_id, None)
+
+    async def request_parts(
+        self,
+        msg: Mapping[str, Any],
+        binaries: Sequence[bytes] = (),
+        timeout: float | None = None,
+    ) -> AsyncIterator[Message]:
+        """Send a request and yield each part of the answer, up to the one without
+        ``more: true``. ``timeout`` applies to each part.
+
+        Raises:
+            The same as :meth:`request`.
+        """
+        request_id, parts = await self._send_request(msg, binaries)
+        try:
+            while True:
+                part = await self._next_part(parts, timeout)
+                yield part
+                if not part.get(P.MORE, False):
+                    return
+        finally:
+            self._pending.pop(request_id, None)
+
+    async def _send_request(
+        self, msg: Mapping[str, Any], binaries: Sequence[bytes]
+    ) -> tuple[int, asyncio.Queue[Message | BaseException]]:
+        request_id = next(self._request_ids)
+        parts: asyncio.Queue[Message | BaseException] = asyncio.Queue()
+        self._pending[request_id] = parts
+        try:
+            await self.send({**msg, P.ID: request_id}, binaries)
+        except BaseException:
+            self._pending.pop(request_id, None)
+            raise
+        return request_id, parts
+
+    @staticmethod
+    async def _next_part(
+        parts: asyncio.Queue[Message | BaseException], timeout: float | None
+    ) -> Message:
+        part = await asyncio.wait_for(parts.get(), timeout)
+        if isinstance(part, BaseException):
+            raise part
+        if part.type == P.MsgType.ERROR:
+            raise P.RemoteError(part.get("code", ""), part.get("message", ""))
+        return part
+
+    async def _receive(self) -> Message | None:
+        """Read one message and the binary messages it announces"""
+        frame = await self.ws.recv()
+        if isinstance(frame, bytes):
+            await self.send_error(
+                P.ErrorCode.BAD_MESSAGE, "binary message without a header announcing it"
+            )
+            return None
+        try:
+            data = P.decode(frame)
+        except P.ProtocolError as exc:
+            await self.send_error(exc.code, exc.message)
+            return None
+        binaries: list[bytes] = []
+        for _ in range(data.get(P.BINARY_FOLLOWS, 0)):
+            blob = await self.ws.recv()
+            if not isinstance(blob, bytes):
+                await self.send_error(
+                    P.ErrorCode.BAD_MESSAGE,
+                    f"'{data[P.TYPE]}' announced binary messages, got text",
+                    data.get(P.ID),
+                )
+                return None
+            binaries.append(blob)
+        return Message(data, binaries)
+
+    def _resolve(self, msg: Message) -> None:
+        """Hand an answer to the request waiting for it, or drop it with a warning"""
+        parts = self._pending.get(msg.re) if msg.re is not None else None
+        if parts is None:
+            log.warning("dropping an answer nobody waits for: %s", msg)
+            return
+        parts.put_nowait(msg)
+
+    def _fail_pending(self, exc: BaseException) -> None:
+        for parts in self._pending.values():
+            parts.put_nowait(exc)
+
+
+class Server:
+    """The ptserver WebSocket server on 127.0.0.1
+
+    Args:
+        mode: The mode this server runs in (``game``, ``viewer`` or ``export``);
+            ``hello`` must name the same mode.
+        port: 0 (the default) lets the system choose a free port.
+        warmup: Run in a worker thread once the server listens (numba compilation).
+            Until it returns, ``welcome`` says ``ready: false``; afterwards each
+            welcomed connection gets one ``ready`` message.
+        once: Stop the server when the first welcomed client disconnects.
+        install: Call the ``install`` function of every module in
+            :data:`INSTALLERS`.
+    """
+
+    def __init__(
+        self,
+        mode: str = P.Mode.GAME,
+        *,
+        port: int = 0,
+        warmup: Callable[[], object] | None = None,
+        once: bool = False,
+        install: bool = True,
+    ) -> None:
+        if mode not in P.MODES:
+            raise ValueError(
+                f"unknown mode {mode!r}, expected one of {sorted(P.MODES)}"
+            )
+        self.mode = mode
+        self.requested_port = port
+        self.port: int | None = None
+        self.once = once
+        self.state: dict[str, Any] = {}
+        """Server-wide scratch space for handlers (game, session)."""
+        self.handlers: dict[str, Handler] = {}
+        self.welcome_fields: list[WelcomeFields] = []
+        self.connections: set[Connection] = set()
+        self._warmup = warmup
+        self._ready: asyncio.Event | None = None
+        self._stopped: asyncio.Event | None = None
+        self._client_arrived: asyncio.Condition | None = None
+        self._ws_server: Any = None
+        self._warmup_task: asyncio.Task[None] | None = None
+        self.register(P.MsgType.HELLO, _hello)
+        if install:
+            install_handlers(self)
+
+    @property
+    def url(self) -> str:
+        if self.port is None:
+            raise RuntimeError("the server is not listening yet")
+        return f"ws://{P.HOST}:{self.port}"
+
+    @property
+    def ready(self) -> bool:
+        return self._ready is not None and self._ready.is_set()
+
+    def register(
+        self, message_type: str, handler: Handler, *, replace: bool = False
+    ) -> None:
+        """Make ``handler`` answer messages of ``message_type``
+
+        Raises:
+            ValueError: a handler for this type exists and ``replace`` is False.
+        """
+        if message_type in self.handlers and not replace:
+            raise ValueError(f"a handler for '{message_type}' is already registered")
+        self.handlers[message_type] = handler
+
+    async def start(self) -> int:
+        """Listen on 127.0.0.1 and start the warm-up; returns the port"""
+        self._ready = asyncio.Event()
+        self._stopped = asyncio.Event()
+        self._client_arrived = asyncio.Condition()
+        self._ws_server = await serve(
+            self._handle,
+            P.HOST,
+            self.requested_port,
+            max_size=P.MAX_MESSAGE_BYTES,
+            compression=None,
+            ping_interval=None,
+        )
+        self.port = int(self._ws_server.sockets[0].getsockname()[1])
+        if self._warmup is None:
+            self._ready.set()
+        else:
+            self._warmup_task = asyncio.create_task(self._run_warmup(self._warmup))
+        log.info("listening on %s (mode %s)", self.url, self.mode)
+        return self.port
+
+    async def wait_stopped(self) -> None:
+        assert self._stopped is not None, "start() first"
+        await self._stopped.wait()
+
+    async def stop(self) -> None:
+        if self._ws_server is not None:
+            self._ws_server.close()
+            await self._ws_server.wait_closed()
+        if self._stopped is not None:
+            self._stopped.set()
+
+    async def wait_for_client(self) -> Connection:
+        """Wait until a client has been welcomed; returns the newest one"""
+        assert self._client_arrived is not None, "start() first"
+        async with self._client_arrived:
+            await self._client_arrived.wait_for(
+                lambda: any(c.welcomed.is_set() for c in self.connections)
+            )
+            welcomed = [c for c in self.connections if c.welcomed.is_set()]
+            return max(welcomed, key=lambda c: c.number)
+
+    async def broadcast(self, msg: Mapping[str, Any]) -> None:
+        """Send ``msg`` to every welcomed connection"""
+        for conn in list(self.connections):
+            if conn.welcomed.is_set():
+                try:
+                    await conn.send(msg)
+                except ConnectionClosed:
+                    pass
+
+    async def _run_warmup(self, warmup: Callable[[], object]) -> None:
+        assert self._ready is not None
+        try:
+            await asyncio.to_thread(warmup)
+        except Exception:
+            log.exception("warm-up failed; serving without it")
+        self._ready.set()
+        for conn in list(self.connections):
+            await self._send_ready_if_owed(conn)
+
+    async def _send_ready_if_owed(self, conn: Connection) -> None:
+        """Send ``ready`` once to a client that was welcomed with ``ready: false``"""
+        if conn._owes_ready and self.ready and conn.welcomed.is_set():
+            conn._owes_ready = False
+            try:
+                await conn.send(P.make(P.MsgType.READY))
+            except ConnectionClosed:
+                pass
+
+    async def _handle(self, ws: ServerConnection) -> None:
+        conn = Connection(self, ws)
+        self.connections.add(conn)
+        queue: asyncio.Queue[Message | None] = asyncio.Queue()
+        worker = asyncio.create_task(self._work(conn, queue))
+        try:
+            while True:
+                msg = await conn._receive()
+                if msg is None:
+                    continue
+                if msg.re is not None:
+                    # Answers go to the request that waits for them, never to a handler.
+                    conn._resolve(msg)
+                    continue
+                await queue.put(msg)
+        except ConnectionClosed as exc:
+            conn._fail_pending(exc)
+        finally:
+            await queue.put(None)
+            worker.cancel()
+            self.connections.discard(conn)
+            if self.once and conn.welcomed.is_set():
+                log.info("client left and --once is set; stopping")
+                asyncio.get_running_loop().create_task(self.stop())
+
+    async def _work(
+        self, conn: Connection, queue: asyncio.Queue[Message | None]
+    ) -> None:
+        while (msg := await queue.get()) is not None:
+            await self._dispatch(conn, msg)
+
+    async def _dispatch(self, conn: Connection, msg: Message) -> None:
+        if msg.type == P.MsgType.ERROR:
+            log.warning("client error: %s", msg.data)
+            return
+        handler = self.handlers.get(msg.type)
+        try:
+            if conn.mode is None and msg.type != P.MsgType.HELLO:
+                raise P.ProtocolError(
+                    P.ErrorCode.NOT_ALLOWED, f"'{msg.type}' before 'hello'"
+                )
+            if handler is None:
+                raise P.ProtocolError(
+                    P.ErrorCode.UNKNOWN_TYPE, f"unknown message type '{msg.type}'"
+                )
+            await handler(conn, msg)
+        except P.ProtocolError as exc:
+            await conn.send_error(exc.code, exc.message, msg.id)
+        except ConnectionClosed:
+            raise
+        except Exception as exc:
+            log.exception("handler for '%s' failed", msg.type)
+            await conn.send_error(
+                P.ErrorCode.INTERNAL, f"{type(exc).__name__}: {exc}", msg.id
+            )
+
+    def _welcome(self, conn: Connection) -> dict[str, Any]:
+        fields: dict[str, Any] = {
+            "protocol": P.PROTOCOL_VERSION,
+            "pooltool_version": _pooltool_version(),
+            "ptserver_version": ptserver.__version__,
+            "mode": self.mode,
+            "ready": self.ready,
+            "game_types": [],
+            "tables": [],
+            "table": None,
+            "ball_set": None,
+            "ball_radius": None,
+        }
+        for extra in self.welcome_fields:
+            fields.update(extra(conn))
+        return fields
+
+
+async def _hello(conn: Connection, msg: Message) -> None:
+    if conn.mode is not None:
+        raise P.ProtocolError(P.ErrorCode.NOT_ALLOWED, "'hello' was already sent")
+    protocol = P.require(msg.data, "protocol", int)
+    if protocol != P.PROTOCOL_VERSION:
+        await conn.send_error(
+            P.ErrorCode.PROTOCOL_MISMATCH,
+            f"server speaks protocol {P.PROTOCOL_VERSION}, client {protocol}",
+            msg.id,
+        )
+        await conn.ws.close()
+        return
+    mode = P.require(msg.data, "mode", str)
+    if mode not in P.MODES:
+        raise P.ProtocolError(P.ErrorCode.INVALID_FIELD, f"unknown mode '{mode}'")
+    if mode != conn.server.mode:
+        raise P.ProtocolError(
+            P.ErrorCode.NOT_ALLOWED,
+            f"this server runs in mode '{conn.server.mode}', not '{mode}'",
+        )
+    conn.mode = mode
+    conn.client = P.optional(msg.data, "client", str, "")
+    welcome = conn.server._welcome(conn)
+    conn._owes_ready = not welcome["ready"]
+    await conn.reply(msg, P.make(P.MsgType.WELCOME, **welcome))
+    conn.welcomed.set()
+    await conn.server._send_ready_if_owed(conn)
+    arrived = conn.server._client_arrived
+    if arrived is not None:
+        async with arrived:
+            arrived.notify_all()
+
+
+def install_handlers(server: Server, modules: Sequence[str] = INSTALLERS) -> None:
+    """Call ``install(server)`` of each module that exists
+
+    A module that is missing is skipped; an import error inside an existing module is
+    not hidden.
+    """
+    for name in modules:
+        try:
+            module = importlib.import_module(name)
+        except ModuleNotFoundError as exc:
+            if exc.name == name:
+                continue
+            raise
+        install = getattr(module, "install", None)
+        if install is not None:
+            install(server)
+
+
+def _pooltool_version() -> str:
+    try:
+        return version("pooltool-billiards")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+@final
+class BackgroundServer:
+    """A server on its own event loop in a daemon thread, for scripts
+
+    Viewer and export mode use it: the script keeps running synchronously while the
+    server talks to Unreal. Use as a context manager, or call :meth:`stop`.
+    """
+
+    def __init__(self, server: Server) -> None:
+        self.server = server
+        self.loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(
+            target=self.loop.run_forever, name="ptserver", daemon=True
+        )
+        self._thread.start()
+        self.port: int = self.run(server.start())
+
+    @property
+    def url(self) -> str:
+        return self.server.url
+
+    def run(self, coro: Coroutine[Any, Any, T], timeout: float | None = None) -> T:
+        """Run ``coro`` on the server's loop and return its result"""
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(timeout)
+
+    def wait_for_client(self, timeout: float | None = None) -> Connection:
+        """Block until Unreal has connected and been welcomed"""
+        return self.run(self.server.wait_for_client(), timeout)
+
+    def stop(self) -> None:
+        if not self.loop.is_running():
+            return
+        self.run(self.server.stop(), timeout=10)
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self._thread.join(timeout=10)
+        self.loop.close()
+
+    def __enter__(self) -> BackgroundServer:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
+
+
+def serve_in_background(
+    mode: str = P.Mode.VIEWER,
+    *,
+    port: int = 0,
+    warmup: Callable[[], object] | None = None,
+    install: bool = True,
+) -> BackgroundServer:
+    """Start a server in this process, on a background thread, and return when it
+    listens"""
+    return BackgroundServer(Server(mode, port=port, warmup=warmup, install=install))
+
+
+def limit_blas_threads() -> None:
+    """One thread for numpy's math libraries, unless the caller chose otherwise
+
+    Takes effect only before numpy is imported, so ``python -m ptserver`` calls it
+    first.
+    """
+    for name in BLAS_THREAD_VARIABLES:
+        os.environ.setdefault(name, "1")
+
+
+def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="python -m ptserver",
+        description="pooltool game server for the Unreal front end (protocol v1)",
+    )
+    parser.add_argument("--port", type=int, default=0, help="0 picks a free port")
+    parser.add_argument("--mode", choices=sorted(P.MODES), default=P.Mode.GAME)
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="exit when the first client that said hello disconnects",
+    )
+    parser.add_argument(
+        "--no-warmup", action="store_true", help="skip the numba warm-up"
+    )
+    parser.add_argument("--log-level", default="INFO")
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Entry point of ``python -m ptserver``
+
+    Prints ``PTSERVER_PORT=<n>`` as the only line on stdout once the server listens;
+    everything else goes to stderr.
+    """
+    limit_blas_threads()
+    args = _parse_args(argv)
+    port_out = sys.stdout
+    sys.stdout = sys.stderr
+    logging.basicConfig(
+        level=args.log_level.upper(),
+        stream=sys.stderr,
+        format="%(asctime)s ptserver %(levelname)s %(message)s",
+    )
+
+    warmup = None if args.no_warmup else _default_warmup()
+
+    async def run() -> None:
+        server = Server(args.mode, port=args.port, warmup=warmup, once=args.once)
+        port = await server.start()
+        port_out.write(f"{P.PORT_LINE_PREFIX}{port}\n")
+        port_out.flush()
+        await server.wait_stopped()
+
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def _default_warmup() -> Callable[[], object] | None:
+    try:
+        from ptserver import game
+    except ModuleNotFoundError as exc:
+        if exc.name == "ptserver.game":
+            return None
+        raise
+    return getattr(game, "warm_up", None)
+
+
+__all__ = [
+    "INSTALLERS",
+    "BackgroundServer",
+    "Connection",
+    "Handler",
+    "Message",
+    "Server",
+    "WelcomeFields",
+    "install_handlers",
+    "limit_blas_threads",
+    "main",
+    "serve_in_background",
+]

@@ -1,0 +1,3 @@
+# ptserver's dependencies beyond pooltool's own (pyproject.toml and uv.lock stay
+# untouched, CI runs uv sync --frozen). Install into the same environment as pooltool.
+websockets>=15
