@@ -34,6 +34,7 @@ void UPtPlaybackSubsystem::Play(const FPtShotData& Shot)
 		}
 	}
 	PlayMany({Item});
+	OnStarted.Broadcast(Shot);
 }
 
 void UPtPlaybackSubsystem::PlayMany(const TArray<FPtPlaybackItem>& InItems)
