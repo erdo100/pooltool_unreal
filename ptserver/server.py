@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import importlib
 import itertools
 import logging
 import os
 import sys
 import threading
+import time
 from collections.abc import (
     AsyncIterator,
     Awaitable,
@@ -57,6 +59,16 @@ BLAS_THREAD_VARIABLES = (
     "OMP_NUM_THREADS",
     "NUMEXPR_NUM_THREADS",
 )
+
+NUMBA_CACHE_ROOM = 160
+"""Characters numba's cache adds below ``NUMBA_CACHE_DIR``: a folder per source tree
+and the file names of pooltool's longest functions plus a temporary suffix (133 + 21
+measured with pooltool 0.6.0). Windows refuses longer paths than 259 characters unless
+long paths are enabled, and numba then fails the compilation itself, not just the
+caching."""
+
+_main_started: float | None = None
+"""``time.perf_counter()`` when :func:`main` started, for the start-up log lines."""
 
 
 class Message:
@@ -311,6 +323,13 @@ class Server:
     def ready(self) -> bool:
         return self._ready is not None and self._ready.is_set()
 
+    @property
+    def addresses(self) -> list[tuple[str, int]]:
+        """``(host, port)`` of every listening socket: only 127.0.0.1"""
+        if self._ws_server is None:
+            return []
+        return [tuple(sock.getsockname()[:2]) for sock in self._ws_server.sockets]
+
     def register(
         self, message_type: str, handler: Handler, *, replace: bool = False
     ) -> None:
@@ -376,11 +395,20 @@ class Server:
 
     async def _run_warmup(self, warmup: Callable[[], object]) -> None:
         assert self._ready is not None
+        started = time.perf_counter()
         try:
             await asyncio.to_thread(warmup)
         except Exception:
             log.exception("warm-up failed; serving without it")
         self._ready.set()
+        since_main = (
+            ""
+            if _main_started is None
+            else f", {time.perf_counter() - _main_started:.2f} s after start"
+        )
+        log.info(
+            "ready: warm-up took %.2f s%s", time.perf_counter() - started, since_main
+        )
         for conn in list(self.connections):
             await self._send_ready_if_owed(conn)
 
@@ -591,6 +619,41 @@ def limit_blas_threads() -> None:
         os.environ.setdefault(name, "1")
 
 
+def check_numba_cache_dir() -> str | None:
+    """Warn if ``NUMBA_CACHE_DIR`` is too deep for numba's file names on Windows
+
+    Returns the warning, or ``None`` if there is nothing to warn about.
+    """
+    cache_dir = os.environ.get("NUMBA_CACHE_DIR")
+    if not cache_dir or sys.platform != "win32" or _long_paths_enabled():
+        return None
+    length = len(os.path.abspath(cache_dir))
+    if length + NUMBA_CACHE_ROOM <= 259:
+        return None
+    warning = (
+        f"NUMBA_CACHE_DIR is {length} characters long; numba's cache adds about "
+        f"{NUMBA_CACHE_ROOM}, beyond Windows' 259 without long paths, so compiling "
+        f"pooltool will fail. Use a folder of at most {259 - NUMBA_CACHE_ROOM} "
+        "characters."
+    )
+    log.warning(warning)
+    return warning
+
+
+def _long_paths_enabled() -> bool:
+    if sys.platform != "win32":
+        return True
+    import winreg
+
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\FileSystem"
+        ) as key:
+            return winreg.QueryValueEx(key, "LongPathsEnabled")[0] == 1
+    except OSError:
+        return False
+
+
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="python -m ptserver",
@@ -606,7 +669,17 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--no-warmup", action="store_true", help="skip the numba warm-up"
     )
+    parser.add_argument(
+        "--numba-cache-dir",
+        help="where numba keeps compiled code (sets NUMBA_CACHE_DIR); by default "
+        "NUMBA_CACHE_DIR if set, else next to pooltool's sources",
+    )
     parser.add_argument("--log-level", default="INFO")
+    parser.add_argument(
+        "--log-file",
+        help="append the log and any stray output to this file instead of stderr; "
+        "use it when nobody reads stderr, since a full pipe stops the server",
+    )
     return parser.parse_args(argv)
 
 
@@ -614,31 +687,47 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Entry point of ``python -m ptserver``
 
     Prints ``PTSERVER_PORT=<n>`` as the only line on stdout once the server listens;
-    everything else goes to stderr.
+    everything else goes to stderr, or to ``--log-file``. Nothing here may import
+    numpy or numba before the thread limits and the numba cache folder are set.
     """
+    global _main_started
+    started = _main_started = time.perf_counter()
     limit_blas_threads()
     args = _parse_args(argv)
+    if args.numba_cache_dir:
+        os.environ["NUMBA_CACHE_DIR"] = args.numba_cache_dir
     port_out = sys.stdout
-    sys.stdout = sys.stderr
-    logging.basicConfig(
-        level=args.log_level.upper(),
-        stream=sys.stderr,
-        format="%(asctime)s ptserver %(levelname)s %(message)s",
-    )
-
-    warmup = None if args.no_warmup else _default_warmup()
 
     async def run() -> None:
         server = Server(args.mode, port=args.port, warmup=warmup, once=args.once)
         port = await server.start()
         port_out.write(f"{P.PORT_LINE_PREFIX}{port}\n")
         port_out.flush()
+        log.info("port line sent %.2f s after start", time.perf_counter() - started)
         await server.wait_stopped()
 
-    try:
-        asyncio.run(run())
-    except KeyboardInterrupt:
-        pass
+    stderr = sys.stderr
+    with contextlib.ExitStack() as stack:
+        if args.log_file:
+            # Line-buffered, so the file is current while the server runs.
+            sys.stderr = stack.enter_context(
+                open(args.log_file, "a", encoding="utf-8", buffering=1)
+            )
+        sys.stdout = sys.stderr
+        logging.basicConfig(
+            level=args.log_level.upper(),
+            stream=sys.stderr,
+            format="%(asctime)s ptserver %(levelname)s %(message)s",
+        )
+        check_numba_cache_dir()
+        warmup = None if args.no_warmup else _default_warmup()
+        try:
+            asyncio.run(run())
+        except KeyboardInterrupt:
+            pass
+        finally:
+            logging.shutdown()
+            sys.stdout = sys.stderr = stderr
     return 0
 
 
@@ -660,6 +749,7 @@ __all__ = [
     "Message",
     "Server",
     "WelcomeFields",
+    "check_numba_cache_dir",
     "install_handlers",
     "limit_blas_threads",
     "main",
