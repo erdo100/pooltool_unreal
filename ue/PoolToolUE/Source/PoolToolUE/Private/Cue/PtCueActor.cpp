@@ -14,15 +14,17 @@
 namespace PtCueModel
 {
 	/** Where the import script puts the models (Scripts/import_cue_models.py). */
-	const TCHAR* const PoolMeshPath = TEXT("/Game/PoolTool/Cue/SM_Cue.SM_Cue");
-	const TCHAR* const SnookerMeshPath = TEXT("/Game/PoolTool/Cue/SM_CueSnooker.SM_CueSnooker");
-
-	/**
-	 * The imported mesh's frame to the actor's: the tip at the origin and the cue along +X.
-	 * Measured from the imported assets by Scripts/import_cue_models.py (it logs the bounds).
-	 */
-	const FRotator MeshRotation(0.0, 0.0, 0.0);
-	const FVector MeshOffset(0.0, 0.0, 0.0);
+	// Interchange scales the glTF to centimetres and keeps its x axis: the imported meshes already lie
+	// along +X with the tip at the origin (bounds logged by the import script), so they need no
+	// transform. The snooker cue comes as five parts that share one frame.
+	const TCHAR* const PoolMeshes[] = {TEXT("/Game/PoolTool/Cue/Pool/cue/StaticMeshes/cue.cue")};
+	const TCHAR* const SnookerMeshes[] = {
+		TEXT("/Game/PoolTool/Cue/Snooker/cue/StaticMeshes/cue_tip.cue_tip"),
+		TEXT("/Game/PoolTool/Cue/Snooker/cue/StaticMeshes/cue_ferrule.cue_ferrule"),
+		TEXT("/Game/PoolTool/Cue/Snooker/cue/StaticMeshes/cue_shaft.cue_shaft"),
+		TEXT("/Game/PoolTool/Cue/Snooker/cue/StaticMeshes/cue_ring.cue_ring"),
+		TEXT("/Game/PoolTool/Cue/Snooker/cue/StaticMeshes/cue_handle.cue_handle"),
+	};
 }
 
 APtCueActor::APtCueActor()
@@ -31,12 +33,6 @@ APtCueActor::APtCueActor()
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	RootComponent = Root;
-
-	ModelMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ModelMesh"));
-	ModelMesh->SetupAttachment(Root);
-	ModelMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	ModelMesh->SetCastShadow(true);
-	ModelMesh->SetVisibility(false);
 
 	FallbackMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("FallbackMesh"));
 	FallbackMesh->SetupAttachment(Root);
@@ -69,13 +65,48 @@ void APtCueActor::BuildModel()
 	bModelBuilt = true;
 	bSnookerModel = Specs.bSnooker;
 
-	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Specs.bSnooker ? PtCueModel::SnookerMeshPath : PtCueModel::PoolMeshPath, nullptr,
-		LOAD_Quiet | LOAD_NoWarn);
-	if (Mesh != nullptr)
+	for (UStaticMeshComponent* Old : ModelMeshes)
 	{
-		ModelMesh->SetStaticMesh(Mesh);
-		ModelMesh->SetRelativeLocationAndRotation(PtCueModel::MeshOffset, PtCueModel::MeshRotation);
-		ModelMesh->SetVisibility(true);
+		if (Old != nullptr)
+		{
+			Old->DestroyComponent();
+		}
+	}
+	ModelMeshes.Reset();
+
+	TArray<UStaticMesh*> Meshes;
+	const auto Gather = [&Meshes](const TCHAR* const* Paths, int32 Count)
+	{
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Paths[Index], nullptr, LOAD_Quiet | LOAD_NoWarn);
+			if (Mesh == nullptr)
+			{
+				Meshes.Reset();
+				return;
+			}
+			Meshes.Add(Mesh);
+		}
+	};
+	if (Specs.bSnooker)
+	{
+		Gather(PtCueModel::SnookerMeshes, UE_ARRAY_COUNT(PtCueModel::SnookerMeshes));
+	}
+	else
+	{
+		Gather(PtCueModel::PoolMeshes, UE_ARRAY_COUNT(PtCueModel::PoolMeshes));
+	}
+	if (Meshes.Num() > 0)
+	{
+		for (UStaticMesh* Mesh : Meshes)
+		{
+			UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+			Part->SetStaticMesh(Mesh);
+			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Part->SetupAttachment(Root);
+			Part->RegisterComponent();
+			ModelMeshes.Add(Part);
+		}
 		FallbackMesh->SetVisibility(false);
 		bUsingImportedModel = true;
 		return;
@@ -87,7 +118,6 @@ void APtCueActor::BuildModel()
 		bWarned = true;
 		UE_LOG(LogPoolTool, Warning, TEXT("[Cue] no imported cue model under /Game/PoolTool/Cue (run ue\\tools\\rebuild_assets.ps1); using a procedural stick"));
 	}
-	ModelMesh->SetVisibility(false);
 	bUsingImportedModel = false;
 	BuildFallbackMesh(Specs);
 }

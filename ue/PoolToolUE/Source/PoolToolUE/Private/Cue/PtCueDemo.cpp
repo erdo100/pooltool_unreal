@@ -145,8 +145,8 @@ void UPtCueDemoSubsystem::AddStandIns(UWorld& World)
 
 	if (!PtCueDemo::ShowsSomething(Tables->GetTable()))
 	{
-		const FLinearColor Cloth(0.02f, 0.10f, 0.30f);
-		const FLinearColor Wood(0.16f, 0.07f, 0.03f);
+		const FLinearColor Cloth(0.005f, 0.03f, 0.12f);
+		const FLinearColor Wood(0.05f, 0.02f, 0.008f);
 		// BasicShapes/Plane is 100 x 100 cm, BasicShapes/Cube 100 cm on a side.
 		if (AActor* Actor = PtCueDemo::SpawnShape(World, TEXT("/Engine/BasicShapes/Plane.Plane"), FVector(0.5 * L, 0.5 * W, 0.0), FVector(L / 100.0, W / 100.0, 1.0), Cloth))
 		{
@@ -207,8 +207,16 @@ void UPtCueDemoSubsystem::AddCamera(UWorld& World, const FVector& CueBall, doubl
 {
 	const FVector Aim = FRotator(0.0, AimYawDegrees, 0.0).Vector();
 	const FVector Left = FRotator(0.0, AimYawDegrees - 90.0, 0.0).Vector();
-	const FVector Position = CueBall - Aim * 25.0 + Left * 85.0 + FVector(0.0, 0.0, 38.0);
-	const FVector Target = CueBall - Aim * 38.0 + FVector(0.0, 0.0, 5.0);
+	// Default: from the side, the whole cue in view. -PtCueView=front looks across the ball at the
+	// aim line instead, so the contact point and the balls ahead show.
+	FVector Position = CueBall + Aim * 20.0 + Left * 120.0 + FVector(0.0, 0.0, 55.0);
+	FVector Target = CueBall - Aim * 45.0 + FVector(0.0, 0.0, 6.0);
+	FString View;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-PtCueView="), View) && View == TEXT("front"))
+	{
+		Position = CueBall + Aim * 75.0 + Left * 45.0 + FVector(0.0, 0.0, 28.0);
+		Target = CueBall - Aim * 12.0 + FVector(0.0, 0.0, 5.0);
+	}
 	ACameraActor* Camera = World.SpawnActor<ACameraActor>(Position, (Target - Position).Rotation());
 	if (Camera == nullptr)
 	{

@@ -5,10 +5,11 @@ Run it with ``ue\\tools\\rebuild_assets.ps1`` (all generated assets) or alone::
     ue\\tools\\rebuild_assets.ps1 -Only import_cue_models
 
 pooltool's models are ``pooltool/models/cue/<name>/cue.glb``. Each one becomes one static
-mesh, ``SM_Cue`` (the pool and carom cue) and ``SM_CueSnooker``, with its materials and
-textures next to it. The script logs the bounds of each imported mesh in Unreal's axes;
-``APtCueActor`` expects the cue along +X with the tip at the origin and says in
-``PtCueActor.cpp`` (``PtCueModel``) how the imported mesh is turned to get there.
+one static mesh per part: ``Pool/cue/StaticMeshes/cue`` (the pool and carom cue, one
+mesh) and ``Snooker/cue/StaticMeshes/cue_<part>`` (five parts in one frame), with materials
+and textures beside them. Interchange scales to centimetres and keeps glTF's x axis: the
+cue lies along +X with the tip at the origin, as ``APtCueActor`` expects (its ``PtCueModel``
+lists the paths). The script logs the bounds of each imported mesh.
 
 Running it again replaces the assets.
 """
@@ -20,9 +21,9 @@ import os
 import unreal
 
 DEST = "/Game/PoolTool/Cue"
-MODELS = {
-    "SM_Cue": "cue",
-    "SM_CueSnooker": "cue_snooker",
+MODELS = {  # destination folder: pooltool model
+    "Pool": "cue",
+    "Snooker": "cue_snooker",
 }
 
 
@@ -33,7 +34,7 @@ def log(message: str) -> None:
 def import_one(mesh_name: str, folder: str, glb: str) -> list[str]:
     task = unreal.AssetImportTask()
     task.set_editor_property("filename", glb)
-    task.set_editor_property("destination_path", f"{DEST}/{mesh_name}_import")
+    task.set_editor_property("destination_path", f"{DEST}/{mesh_name}")
     task.set_editor_property("replace_existing", True)
     task.set_editor_property("replace_existing_settings", True)
     task.set_editor_property("automated", True)

@@ -100,7 +100,7 @@ private:
 	TObjectPtr<USceneComponent> Root;
 
 	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> ModelMesh;
+	TArray<TObjectPtr<UStaticMeshComponent>> ModelMeshes;
 
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> FallbackMesh;
