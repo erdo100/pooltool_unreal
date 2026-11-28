@@ -329,9 +329,10 @@ namespace PtPocketDemo
 			}
 		}
 
-		// Light for the demo only (D2 owns the level's): the sky a little stronger, a front
-		// light from the camera's side without shadows, so a pocket cup reads too.
-		if (!FParse::Param(Command, TEXT("PtDemoLightOff")))
+		// The level's light (D2) shows the cups as they are. -PtDemoFrontLight adds, as in the
+		// table demo, a light from the camera's side without shadows and a stronger sky, to see
+		// into a pocket from low down.
+		if (FParse::Param(Command, TEXT("PtDemoFrontLight")))
 		{
 			for (TActorIterator<AActor> It(&World); It; ++It)
 			{

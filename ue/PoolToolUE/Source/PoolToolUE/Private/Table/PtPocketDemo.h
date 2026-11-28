@@ -14,7 +14,8 @@
 //   -PtDemoPocket=<id>                     the pocket the camera looks at (default: the one
 //                                          nearest to where a ball ends below the cloth)
 //   -PtDemoAt=<x>,<y>                      look at this point (pooltool metres) instead
-//   -PtDemoLight=0                         leave the level's light alone
+//   -PtDemoFrontLight                      add a light from the camera's side (no shadows)
+//                                          and a stronger sky (default: the level's light only)
 //
 // It logs "[Pocket] frame <n> t=<time>" once the poses of that time were on screen for a
 // few frames: take the pictures with `screenshot.ps1 -WaitLog '[Pocket] frame' -EachLog

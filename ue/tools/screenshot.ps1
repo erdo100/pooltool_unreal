@@ -73,7 +73,9 @@ function Invoke-Screenshot {
     # Format-PtArgument (which would quote the whole token).
     $parts = @((Format-PtArgument $PtProject))
     if ($Map) { $parts += (Format-PtArgument $Map) }
-    $parts += @('-game', '-RenderOffscreen', '-windowed', "-ResX=$ResX", "-ResY=$ResY", '-unattended', '-nosplash',
+    # -ForceRes: without it Unreal shrinks a window larger than the desktop's work area, even
+    # offscreen (asked for 1920 x 1080, wave D got 888 x 500 on this laptop).
+    $parts += @('-game', '-RenderOffscreen', '-windowed', "-ResX=$ResX", "-ResY=$ResY", '-ForceRes', '-unattended', '-nosplash',
         '-NoSound', '-NoLiveCoding', ('-abslog="' + $log + '"'), ('-PtShot="' + $Out + '"'),
         "-PtShotFrames=$WaitFrames", ('-PtShotSeconds=' + $WaitSeconds.ToString($inv)), "-PtShotCount=$Count",
         ('-PtShotInterval=' + $IntervalSeconds.ToString($inv)), ('-PtShotTimeout=' + ($TimeoutMinutes * 60 - 30)))

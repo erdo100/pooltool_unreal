@@ -31,6 +31,7 @@ ENGINE_VERSION = "5.8"
 OFFSCREEN_ARGS = (
     "-RenderOffscreen",
     "-windowed",
+    "-ForceRes",  # else Unreal shrinks a window larger than the desktop's work area
     "-unattended",
     "-nosplash",
     "-NoSound",
