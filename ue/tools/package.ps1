@@ -49,6 +49,8 @@ param(
     [switch]$NoWarm,
     [switch]$NoSmoke,
     [switch]$SmokeOnly,
+    [ValidateSet('EIGHTBALL', 'NINEBALL', 'THREECUSHION', 'SNOOKER', 'SUMTOTHREE')][string]$SmokeGameType = 'NINEBALL',
+    [int]$SmokeShots = 2,
     [switch]$Clean,
     [int]$LockTimeoutSeconds = 7200,
     [int]$TimeoutMinutes = 90
@@ -190,8 +192,8 @@ try {
             # Wave D: the real bundled server instead of -PtMock (whose fixtures are not
             # packaged), and two autoplayed shots: proves that the packaged game finds
             # PtRuntime (PtRuntimePaths), starts ptserver from it and plays.
-            $smokeArgs = @('-nullrhi', '-nosound', '-unattended', '-nosplash', '-PtDemo=Game', '-PtGameType=NINEBALL',
-                '-PtAutoplay=2', '-PtAutoplayDelay=0.5', '-PtAutoplayQuit', "-abslog=$gameLog")
+            $smokeArgs = @('-nullrhi', '-nosound', '-unattended', '-nosplash', '-PtDemo=Game', "-PtGameType=$SmokeGameType",
+                "-PtAutoplay=$SmokeShots", '-PtAutoplayDelay=0.5', '-PtAutoplayQuit', "-abslog=$gameLog")
             $watch = [Diagnostics.Stopwatch]::StartNew()
             $process = Start-Process -FilePath $exe -ArgumentList (($smokeArgs | ForEach-Object { Format-PtArgument $_ }) -join ' ') -PassThru -WindowStyle Hidden
             $handle = $process.Handle
@@ -200,14 +202,14 @@ try {
                 throw 'the packaged game did not quit within 300 s'
             }
             $watch.Stop()
-            Write-Host ("  PoolToolUE.exe -nullrhi, nine-ball autoplay of 2 shots: exit code {0} after {1:N1} s" -f $process.ExitCode, $watch.Elapsed.TotalSeconds)
+            Write-Host ("  PoolToolUE.exe -nullrhi, {0} autoplay of {1} shots: exit code {2} after {3:N1} s" -f $SmokeGameType, $SmokeShots, $process.ExitCode, $watch.Elapsed.TotalSeconds)
             if (Test-Path $gameLog) {
                 $errors = @(Select-String -Path $gameLog -Pattern 'Error:|Fatal error|Assertion failed|Unhandled Exception' | Select-Object -First 10)
                 $errors | ForEach-Object { Write-Host ('  log: ' + $_.Line.Trim()) }
                 Select-String -Path $gameLog -Pattern '\[Link\] (started|ptserver|welcome)|\[Game\] autoplay (shot|done)' | Select-Object -First 12 |
                     ForEach-Object { Write-Host ('  log: ' + $_.Line.Trim()) }
-                if (-not (Select-String -Path $gameLog -Pattern '\[Game\] autoplay done: NINEBALL, 2 shot\(s\) played' -Quiet)) {
-                    throw 'the packaged game did not play its two shots'
+                if (-not (Select-String -Path $gameLog -Pattern ('\[Game\] autoplay done: {0}, {1} shot\(s\) played' -f $SmokeGameType, $SmokeShots) -Quiet)) {
+                    throw "the packaged game did not play its $SmokeShots shot(s)"
                 }
                 if (@(Select-String -Path $gameLog -Pattern 'LogPoolTool: Error').Count -gt 0) { throw 'the game logged errors' }
             } else { Write-Host '  (the game wrote no log)'; throw 'no log from the packaged game' }
