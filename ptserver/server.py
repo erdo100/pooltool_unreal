@@ -674,6 +674,12 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="where numba keeps compiled code (sets NUMBA_CACHE_DIR); by default "
         "NUMBA_CACHE_DIR if set, else next to pooltool's sources",
     )
+    parser.add_argument(
+        "--session-dir",
+        help="folder for saved games (sets POOLTOOL_SESSION_DIR); an empty value "
+        "switches saving off; by default POOLTOOL_SESSION_DIR if set, else "
+        "%%LOCALAPPDATA%%/pooltool_unreal/sessions",
+    )
     parser.add_argument("--log-level", default="INFO")
     parser.add_argument(
         "--log-file",
@@ -696,6 +702,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     if args.numba_cache_dir:
         os.environ["NUMBA_CACHE_DIR"] = args.numba_cache_dir
+    if args.session_dir is not None:
+        # Read by ptserver.session (SESSION_DIR_ENV) when a game starts
+        os.environ["POOLTOOL_SESSION_DIR"] = args.session_dir
     port_out = sys.stdout
 
     async def run() -> None:

@@ -24,6 +24,7 @@ from PIL import Image
 import pooltool as pt
 from ptserver import frames, launch
 from ptserver import protocol as P
+from ptserver.trajectory import decode_shot, encode_shot
 from tests.ptserver.fake_unreal_export import frame_pixels
 
 FAKE = Path(__file__).with_name("fake_unreal_export.py")
@@ -103,8 +104,12 @@ def test_render_returns_the_stack(simulated: pt.System, fake_unreal: Path, gray:
     assert stack.dtype == np.uint8
     assert stack.shape == (count, SIZE[1], SIZE[0]) + (() if gray else (3,))
     assert np.array_equal(stack, expected_stack(count, gray))
-    # The shot ends at about system.t; the trajectory covers the whole of it
-    assert log["trajectory_t_end"] == pytest.approx(simulated.t, abs=0.02)
+    # The trajectory covers the whole shot, and pocket drops may run past system.t
+    # (CONTRACT 4.3), so the frames end with the last sample of any ball
+    tracks = decode_shot(encode_shot(simulated)).balls.values()
+    t_end = max(float(track.samples[-1, 0]) for track in tracks)
+    assert log["trajectory_t_end"] == pytest.approx(t_end, abs=1e-6)
+    assert log["trajectory_t_end"] >= simulated.t - 0.02
 
 
 def test_unreal_gets_the_documented_command_line_and_request(
@@ -217,7 +222,7 @@ def test_gzip(simulated: pt.System, fake_unreal: Path, tmp_path: Path, gray: boo
 def test_gif_gray(simulated: pt.System, fake_unreal: Path, tmp_path: Path):
     out = export(simulated, tmp_path / "shot.gif", "gif", True)
     with Image.open(out) as gif:
-        count = gif.n_frames
+        count = gif_frame_count(gif)
         assert gif.size == SIZE
         assert gif.info["loop"] == 0
         assert gif.info["duration"] == pytest.approx(1000 / FPS, abs=10)
@@ -233,10 +238,15 @@ def test_gif_gray(simulated: pt.System, fake_unreal: Path, tmp_path: Path):
 def test_gif_color(simulated: pt.System, fake_unreal: Path, tmp_path: Path):
     out = export(simulated, tmp_path / "shot.gif", "gif", False)
     with Image.open(out) as gif:
-        assert gif.n_frames == len(read_frames_expected(fake_unreal))
+        assert gif_frame_count(gif) == len(read_frames_expected(fake_unreal))
         assert gif.size == SIZE
-        gif.seek(gif.n_frames - 1)
+        gif.seek(gif_frame_count(gif) - 1)
         assert np.asarray(gif.convert("RGB")).shape == (SIZE[1], SIZE[0], 3)
+
+
+def gif_frame_count(image: Image.Image) -> int:
+    # n_frames exists on multi-frame formats only, so the stubs do not declare it
+    return int(getattr(image, "n_frames", 1))
 
 
 def read_frames_expected(log: Path) -> range:

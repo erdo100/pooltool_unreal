@@ -549,7 +549,7 @@ def test_kill_and_restart_and_resume(make_server: Any, sessions: Path):
 
 def test_session_dir_from_the_command_line(make_server: Any, tmp_path: Path):
     chosen = tmp_path / "chosen"
-    server = make_server("--session-dir", str(chosen), module="ptserver.session_cli")
+    server = make_server("--session-dir", str(chosen))
     with connected(server.url) as c:
         c.hello()
         session = c.new_game("NINEBALL")["session"]
@@ -557,7 +557,7 @@ def test_session_dir_from_the_command_line(make_server: Any, tmp_path: Path):
 
 
 def test_no_session_dir_means_no_files(make_server: Any, tmp_path: Path):
-    server = make_server("--session-dir", "", module="ptserver.session_cli")
+    server = make_server("--session-dir", "")
     with connected(server.url) as c:
         c.hello()
         state = c.new_game("NINEBALL")

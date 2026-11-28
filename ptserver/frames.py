@@ -35,6 +35,8 @@ import numpy as np
 from numpy.typing import NDArray
 from websockets.exceptions import ConnectionClosed
 
+from pooltool.ani.image import gif
+from pooltool.ani.image.io import GzipArrayImages, HDF5Images, ImageZip, NpyImages
 from ptserver import protocol as P
 from ptserver.geometry import camera_json, table_geometry
 from ptserver.launch import launch_unreal
@@ -259,16 +261,6 @@ def write_images(
     images = np.ascontiguousarray(images, dtype=np.uint8)
     if images.ndim not in (3, 4) or images.shape[0] < 1:
         raise ValueError(f"expected a stack of images, got shape {images.shape}")
-    # Imported here, not at the top: until A1 decouples Panda3D, importing the writers'
-    # package imports Panda3D, which this module must not need.
-    from pooltool.ani.image import gif
-    from pooltool.ani.image.io import (
-        GzipArrayImages,
-        HDF5Images,
-        ImageZip,
-        NpyImages,
-    )
-
     if fmt == "zip":
         ImageZip(out, ext, prefix=prefix, compress=True).save(images)
     elif fmt == "dir":

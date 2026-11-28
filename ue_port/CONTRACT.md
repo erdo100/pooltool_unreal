@@ -11,9 +11,13 @@ commit: a new optional field, and a new message type. Renaming or removing a fie
 or changing a unit or meaning, makes protocol 2.
 
 The reference implementation of sections 2 to 5 is `ptserver/protocol.py`,
-`ptserver/server.py`, `ptserver/trajectory.py` and `ptserver/frames.py`; the tests in
-`tests/ptserver/test_skeleton.py` pin it down. Where this text and the code disagree,
-say so in your report; do not quietly follow either.
+`ptserver/server.py`, `ptserver/game.py`, `ptserver/session.py`,
+`ptserver/trajectory.py` and `ptserver/frames.py`; the tests in `tests/ptserver/` pin it
+down. Where this text and the code disagree, say so in your report; do not quietly
+follow either.
+
+*Wave A merged on 2026-11-28* (`plan/wave-a/SUMMARY.md`): the optional fields, rules and
+functions the packages added are recorded below.
 
 ---
 
@@ -23,7 +27,8 @@ say so in your report; do not quietly follow either.
 |---|---|
 | `ptserver/` | Top-level Python package, the game server. Run as `python -m ptserver`. |
 | `ptserver/requirements.txt` | ptserver's dependencies beyond pooltool's (`websockets`). `pyproject.toml` and `uv.lock` are **not** edited: CI runs `uv sync --frozen`. |
-| `tests/ptserver/` | pytest tests of ptserver, one file per package: `test_<topic>.py`. |
+| `tests/ptserver/` | pytest tests of ptserver, one file per package: `test_<topic>.py`; `conftest.py` sends the sessions of every test to a temporary folder. |
+| `tests/test_no_panda3d_import.py` | That `import pooltool` and everything the server uses load no Panda3D (A1). |
 | `ue/PoolToolCore/` | Engine-independent C++ (standard C++20, no Unreal headers): trajectory and image frame codecs, the coordinate conversion of section 4.4, trajectory sampling and interpolation. |
 | `ue/drafts/` | Unreal-side C++ drafts (module `PoolToolUE`) written before Unreal is installed; wave B/C moves them into the Unreal project. |
 | `ue/fixtures/` | Golden shots: `<name>.json` (the `shot` message as sent), `<name>.pttr` (its trajectory frame), `<name>.expected.json` (positions and rotations in Unreal units at fixed times). Unreal's tests compare against them. |
@@ -41,11 +46,28 @@ Python code follows pooltool's checks: `ruff format`, `ruff check`, `pyright`
 - **Python is always the WebSocket server; Unreal is always the client.**
 - The server binds to **127.0.0.1 only** (no firewall prompt, nothing reachable from
   the network). The port is **0 by default**, so the system picks a free one.
-- `python -m ptserver [--port N] [--mode game|viewer|export] [--once] [--no-warmup]`
+- `python -m ptserver [--port N] [--mode game|viewer|export] [--once] [--no-warmup]
+  [--numba-cache-dir DIR] [--session-dir DIR] [--log-file FILE] [--log-level LEVEL]`
   prints exactly **one line to stdout**, `PTSERVER_PORT=<n>`, once it listens.
-  Everything else (logs, warnings, stray prints) goes to stderr. `--once` stops the
-  server when the first client that said `hello` disconnects; Unreal uses it in game
-  mode, so no orphaned server outlives a crashed game.
+  Everything else (logs, warnings, stray prints) goes to stderr, or with `--log-file`
+  to that file (appended, line-buffered). `--once` stops the server when the first
+  client that said `hello` disconnects; Unreal uses it in game mode, so no orphaned
+  server outlives a crashed game.
+- **The parent must read the server's stderr continuously, or start it with
+  `--log-file`** (stderr may then go to NUL). With stderr piped and never read, the
+  server stops answering once the pipe is full (4 KB on Windows, after about 19
+  `new_game`s in A2's test). stdout carries only the port line.
+- `--numba-cache-dir DIR` sets `NUMBA_CACHE_DIR` (an existing `NUMBA_CACHE_DIR` is
+  otherwise used as is; without either, numba caches next to pooltool's sources). On
+  Windows without long paths the folder must be **at most 99 characters**: numba adds
+  up to about 155 below it, and beyond 259 every `simulate` fails, not only the cache.
+  The server warns at start about a longer folder. A packaged game uses a short,
+  writable folder such as `%LOCALAPPDATA%\pt\nc` and fills it with one start at
+  install time (C10).
+- `--session-dir DIR` sets `POOLTOOL_SESSION_DIR`, the folder of saved games (section
+  3.3, "Sessions"); an empty value switches saving off.
+- SIGINT, SIGTERM and (Windows) Ctrl+Break stop a game server cleanly: the session is
+  written once more, connections close, the exit code is 0.
 - Unreal's command line: `-PtServer=ws://127.0.0.1:<port> -PtMode=game|viewer|export`.
   - **Game mode:** Unreal starts the server itself: `python -m ptserver --once` (the
     Python executable from `-PtPython=<path>` or Unreal's packaging config, C1/C10),
@@ -61,10 +83,13 @@ Python code follows pooltool's checks: `ruff format`, `ruff check`, `pyright`
   peer that dies closes the TCP connection on localhost).
 - Before numpy is imported, `python -m ptserver` sets `OPENBLAS_NUM_THREADS`,
   `MKL_NUM_THREADS`, `OMP_NUM_THREADS` and `NUMEXPR_NUM_THREADS` to 1 unless set.
-- The server imports pooltool before it listens (about 1.7 s on this laptop), then
-  compiles numba in a worker thread (the warm-up, about 20 s in a fresh tree).
-  `welcome` says whether that is done (`ready`); if not, one `ready` message follows
-  when it is. Requests are served meanwhile; the first shot is just slow.
+- The server imports pooltool before it listens (the port line comes about 1.1 s after
+  the start on this laptop), then warms up in a worker thread: one shot per game type
+  and one 3D shot through simulation, encoding and rules. That takes about 27 s with
+  an empty numba cache and 2.4 to 2.9 s with a filled one (3.9 to 5.8 s on the first
+  start after the cache was written). `welcome` says whether it is done (`ready`); if
+  not, one `ready` message follows when it is. Requests are served meanwhile; the
+  first shot is just slow.
 
 ---
 
@@ -103,7 +128,7 @@ Every message is **one JSON object in one WebSocket text message**.
 | `TableName` | string | A `pooltool.objects.table.collection.TableName` member **name**: `SEVEN_FOOT_SHOWOOD`, `SNOOKER_GENERIC`, `BILLIARD_WIP`, `SUMTOTHREE_WIP`. |
 | `Player` | `{"name": string}` | |
 | `Event` | `{"time": s, "type": string, "agents": [{"id": string, "type": string}]}` | `type` is the `EventType` value (`ball_ball`, `ball_linear_cushion`, `ball_circular_cushion`, `ball_pocket`, `stick_ball`, `ball_table`, `ball_off_table`, `spinning_stationary`, `rolling_stationary`, `rolling_spinning`, `sliding_rolling`, `none`); agent `type` is the `AgentType` value (`null`, `cue`, `ball`, `pocket`, `linear_cushion_segment`, `circular_cushion_segment`). Events are in time order. |
-| `Ball` | `{"id": BallId, "pos": Vec3, "motion": int, "on_table": bool, "radius": m, "ball_set": string\|null}` | `motion` is pooltool's motion state: 0 stationary, 1 spinning, 2 sliding, 3 rolling, 4 pocketed, 5 airborne. `ball_set` is the pooltool `BallSet` name (the model is `<ball_set>/<id>`). |
+| `Ball` | `{"id": BallId, "pos": Vec3, "motion": int, "on_table": bool, "radius": m, "ball_set": string\|null}` | `motion` is pooltool's motion state: 0 stationary, 1 spinning, 2 sliding, 3 rolling, 4 pocketed, 5 airborne, 6 off table (pooltool's `off_table`; only with 3D physics). `ball_set` is the pooltool `BallSet` name (the model is `<ball_set>/<id>`). |
 | `ShotBall` | `{"id": BallId, "radius": m, "ball_set": string\|null}` | A ball of a shot sent without game state (viewer, export). |
 | `TableGeometry` | object, below | |
 | `Camera` | object or `null`, below | `null`: Unreal's default view of the table. |
@@ -114,19 +139,24 @@ Every message is **one JSON object in one WebSocket text message**.
 | Field | Type | Meaning |
 |---|---|---|
 | `table_type` | string | `POCKET`, `BILLIARD`, `SNOOKER` or `OTHER`. |
-| `model` | string or null | pooltool's model folder (`seven_foot_showood`, `snooker_generic`); `null` means no model: Unreal builds the table procedurally from this object (the carom tables). |
+| `model` | string or null | pooltool's model folder (`seven_foot_showood`, `snooker_generic`); JSON `null` (never the string `"null"`) means no model: Unreal builds the table procedurally from this object (the carom tables `BILLIARD_WIP` and `SUMTOTHREE_WIP`). |
 | `w`, `l` | m | Playing surface: `0 ≤ x ≤ w`, `0 ≤ y ≤ l`, at `z = 0`. |
 | `height` | m | Playing surface above the floor. |
 | `lights_height` | m | Lights above the playing surface. |
-| `box` | `{x_min, x_max, y_min, y_max, top, floor}` m | Outer extent with rails; `top` is the rail top, `floor` = −`height`. |
+| `box` | `{x_min, x_max, y_min, y_max, top, floor}` m | Outer extent with rails; `top` is the rail top, `floor` = −`height`. Pool and snooker: measured from the `.glb` model (equal to Panda3D's `TableRender.bounding_box()` within 1e-4). Carom: includes the procedural rails (`cushion_width` + 0.10 m outside the playing surface, `top` 8 mm above the cushion nose), so it is larger than the bare plane pooltool's Panda3D front end uses. |
 | `cushions` | `{"linear": [{id, p1: Vec3, p2: Vec3, nose_radius}], "circular": [{id, center: Vec3, radius}]}` | pooltool's cushion segments; `z` of `p1`/`p2` is the nose height. |
 | `pockets` | `[{id, center: Vec3, radius, depth}]` | Empty for carom tables. |
+| `cushion_width` | m, optional | Playing surface edge to the rail. |
+| `cushion_height` | m, optional | Cushion nose above the cloth. |
+| `diamonds` | `{"long": [y], "short": [x], "offset": m}`, optional | Sights on the rail top; `offset` outside the cushion line (left rail at `x = −offset`, right rail at `x = w + offset`, likewise for `y`). |
+| `carom` | object, optional | Only when `model` is `null`: `cushion_profile` (polyline of `[distance outwards, height]`, `(0, 0)` is the surface edge at the cloth), `rail_width`, `rail_top`, `slate_thickness`, `apron_depth`, `leg_size`, `leg_inset`, `diamond_radius`, colours `cloth`, `rail`, `diamond` (RGB 0 to 1). Only the surface, cushion height and nose radius come from pooltool; the rest are A5's design choices that C3 may change. |
 
-A5 may add optional fields (cushion width, diamond positions, cloth colour).
-
-**`Camera`**: `{"position": Vec3, "look_at": Vec3, "fov": degrees}`; `fov` is
-horizontal and optional (Unreal's default if absent). pooltool's `CameraState`
-becomes this object through `ptserver.geometry.camera_json` (A5).
+**`Camera`**: `{"position": Vec3, "look_at": Vec3, "up": Vec3, "fov": degrees}`;
+`up` (the camera's up direction, which matters for the overhead view) and `fov`
+(horizontal) are optional; Unreal's default if absent. pooltool's `CameraState`
+becomes this object through `ptserver.geometry.camera_json` (A5), which composes the
+fixation and camera nodes and converts Panda3D's 30° vertical field of view to a
+horizontal one at the window's aspect ratio (46.5° at 1.6).
 
 **`ShotHeader`**
 
@@ -168,6 +198,7 @@ Direction: U = Unreal, P = Python. "Answer" names the message that carries `re`.
 | `protocol` | int | 1. Another number: `error` `protocol_mismatch`, then the server closes the connection. |
 | `mode` | `"game"`, `"viewer"` or `"export"` | Must equal the server's mode, else `error` `not_allowed`. |
 | `client` | string, optional | Free text, e.g. `"PoolToolUE 0.1"`; logged. |
+| `session` | string, optional | Game mode: resume this saved game (see "Sessions" below). |
 
 **`welcome`** (P → U, answer to `hello`)
 
@@ -180,9 +211,13 @@ Direction: U = Unreal, P = Python. "Answer" names the message that carries `re`.
 | `ready` | bool | Warm-up done. If `false`, one `ready` event follows later. |
 | `game_types` | `[GameTypeName]` | Game types the server offers. |
 | `tables` | `[TableName]` | Tables the server offers. |
-| `table` | `TableGeometry` or null | The current table, if there is one (a resumed game); otherwise `null`. |
+| `table` | `TableGeometry` or null | The current table, if there is one (a running or resumed game); otherwise `null`. |
 | `ball_set` | string or null | Likewise. |
 | `ball_radius` | m or null | Likewise. |
+| `table_geometries` | `{TableName: TableGeometry}`, optional | Game mode: every table the server offers, so the menu can show them before `new_game`. |
+| `game_defaults` | `{GameTypeName: {table_name, ball_set, ball_radius}}`, optional | Game mode: each game type's default table, ball set and radius. |
+| `session` | string or null, optional | Game mode: the id of the running session, `null` before the first `new_game`. |
+| `resumed` | bool, optional | Game mode: `true` when this `hello` resumed a session. |
 
 **`ready`** (P → U, event): no fields. Sent at most once per connection, and only
 after a `welcome` with `ready: false`.
@@ -198,7 +233,11 @@ after a `welcome` with `ready: false`.
 | `three_dimensional` | bool, default `false` | 3D physics (pooltool's `three_dimensional`). |
 | `cue_collision` | bool, default `true` | Stored and echoed; Unreal's cue enforces it (C4). |
 
-Answer: `state`, with `table`.
+Answer: `state`, with `table` and `session`. `players`: 1 to 8 unique, non-empty names
+(scores are keyed by name); three-cushion needs 2 or 3. Any table may be combined with
+any game type, as in pooltool; Unreal's menu should not offer a pocket game on a table
+without pockets, which could never be called. The rack is pooltool's random one, so
+two games are not alike.
 
 **`state`** (P → U; answer to `new_game`, and an event after every `shot`)
 
@@ -226,28 +265,45 @@ Answer: `state`, with `table`.
 | `game_over` | bool | |
 | `winner` | string or null | Player name. |
 | `log` | `[string]` | Ruleset messages since the previous `state`, for the HUD. |
+| `session` | string, optional | In the answer to `new_game` and after a resume: the session id. |
+| `resumed` | bool, optional | `true` in the `state` that follows a resuming `hello`. |
+
+`shot_number` counts every shot played (pooltool's own counter stops at game over).
 
 **`place_cue_ball`** (U → P, request): `ball` (`BallId` or null: the state's
 `cue_ball`), `pos` (`Vec2`, m). Answer `ack`: `ok` (bool), `reason` (string, empty
-when `ok`), `pos` (`Vec3` as placed; the server sets `z`). If not `ok`, nothing
-changed. Without ball in hand: `error` `not_allowed`.
+when `ok`), `pos` (`Vec3`: as placed, the server sets `z`; if not `ok`, where the ball
+still is). If not `ok`, nothing changed. Without ball in hand or after game over:
+`error` `not_allowed`; an unknown ball: `not_found`. `ok: false` when the ball is not
+in `movable`, is pocketed or off the table, lies outside the cushions (closer than
+its radius to an edge), outside the ruleset's ball-in-hand area (`BEHIND_LINE`:
+`y ≤ l/4`; `SEMICIRCLE`: the D from pooltool's snooker spots, centred on the brown
+spot, radius half the green-to-yellow distance, behind the baulk line; `ANYWHERE`:
+the whole surface), or touches another ball (pooltool's own overlap test, touching
+counts).
 
 **`call_shot`** (U → P, request): `ball` (`BallId`), `pocket` (pocket id). Answer
-`ack`: `ok`, `reason`.
+`ack`: `ok`, `reason`. `error` `not_allowed` when the shot needs no call (or the game
+is over); `not_found` for an unknown ball or pocket; `ok: false` for a ball that is not
+a legal target or not on the table. A call adds a `log` line.
 
 **`shoot`** (U → P, request)
 
 | Field | Type | |
 |---|---|---|
-| `V0` | m/s, > 0 | Cue speed at impact. |
-| `phi` | degrees | pooltool's aim angle: 0 toward +x, 90 toward +y (the foot rail). |
-| `theta` | degrees, 0…90 | Cue elevation; 0 is level. |
-| `a`, `b` | −1…1 | pooltool's contact point: `a` side spin (+1 the ball's left side), `b` top/bottom (+1 the top). |
-| `cue_ball` | `BallId` or null | `null`: the state's `cue_ball`. |
+| `V0` | m/s, 0 < `V0` ≤ 15 | Cue speed at impact. Required. |
+| `phi` | degrees | pooltool's aim angle: 0 toward +x, 90 toward +y (the foot rail). Required; echoed in `cue` normalised to [0, 360). |
+| `theta` | degrees, 0…90 | Cue elevation; 0 is level. Required. |
+| `a`, `b` | −1…1, `a² + b² ≤ 1` | pooltool's contact point: `a` side spin (+1 the ball's left side), `b` top/bottom (+1 the top). Required (pooltool's stick-ball model takes `sqrt(1 − a² − b²)`). |
+| `cue_ball` | `BallId` or null, optional | `null` or absent: the state's `cue_ball`. |
 
 Answer: `shot` with one trajectory frame, then a `state` event with the position
-for the next shot. `error` `not_allowed` before `new_game`, after `game_over`, or
-while a required call is missing.
+for the next shot. The fields are checked first: a malformed request is
+`invalid_field` even while a call is missing; a `cue_ball` that may not be struck
+(not in `cueable`) or is off the table is `invalid_field`, an unknown one `not_found`.
+Then `error` `not_allowed` before `new_game`, after `game_over`, or while a required
+call is missing. If `simulate` or the ruleset fails, the answer is `internal` and the
+game is exactly as before the request, so the same shot can be sent again.
 
 **`shot`** (P → U, answer to `shoot` or `replay`): `ShotHeader` fields, plus
 
@@ -266,14 +322,17 @@ originally sent, with `replay: true`; no `state` follows. Unknown index: `error`
 
 | Field | Type | |
 |---|---|---|
-| `title` | string | |
+| `title` | string | An empty string means no title. |
 | `camera` | `Camera` or null | |
 | `parallel` | bool | Start in parallel mode (all shots at once). |
-| `shots` | `[ShotHeader]` | With `table` and `balls`. |
+| `shots` | `[ShotHeader]` | With `table` and `balls`. Unreal starts at `shots[0]`, as pooltool's `ShotViewer` does. |
 | `binary_follows` | int | One trajectory frame per shot, in the order of `shots`. |
 
 Answer: `ack` (no fields) once the user closes the viewer (Esc); `pt.show()` returns
-then. Unreal stays connected for the next `show`.
+then. Unreal stays connected, and the next `pt.show()` reuses it. If Unreal
+disconnects instead (the window was closed, or it crashed), `pt.show()` returns too and
+the next one starts Unreal again. A shot that was not simulated is sent standing still
+(two samples per ball at `t = 0`).
 
 **`render_frames`** (P → U, request, export mode)
 
@@ -288,12 +347,36 @@ then. Unreal stays connected for the next `show`.
 | `hud` | bool, default `false` | Draw the HUD into the frames. |
 
 Frame *i* shows the scene at `t = i / fps`, from `t = 0` to the end of playback
-(section 4.3): `N = floor(t_end · fps) + 1` frames. A8 may align this with pooltool's
-`FrameStepper` and then updates this paragraph.
+(section 4.3): `N = floor(t_end · fps + 1e-9) + 1` frames, where `t_end` is the largest
+sample time of any ball in the trajectory frame (pocket drops included); the `1e-9`
+keeps the last frame of an exact multiple, and Unreal computes `N` the same way.
+pooltool's `FrameStepper` adds a trailing buffer known only inside Panda3D; that is
+not reproduced, so an Unreal export can be a few frames shorter than a Panda3D one.
 
 **`frames`** (U → P, answer to `render_frames`, in parts): `count` (int, the image
 frames in this part), `binary_follows` (= `count`, omitted when 0), `more` (bool).
-Frame indices run from 0 without gaps across the parts.
+Frame indices run from 0 without gaps across the parts, and each image has the
+requested size and channels; Python checks all of it.
+
+**Sessions** (game mode, A6). Every `new_game` starts a session with an id such as
+`20261128-153012-9f3a1c` (letters, digits, `_`, `-`, at most 64), saved in a folder of
+its own: the rack as dealt (`initial.msgpack`), one `shot_NNNNN.msgpack` per shot
+(pooltool's `System.save`) and `session.json` (game parameters, every stroke, and the
+placements and calls before each shot). Files are written atomically **before** the
+`shot`, `ack` or `state` that reports them is sent; a write failure is logged and never
+fails the game. The folder is `Server.state["session_dir"]`, else
+`POOLTOOL_SESSION_DIR` (`--session-dir`; empty switches saving off), else
+`%LOCALAPPDATA%\pooltool_unreal\sessions` (`~/.local/share/pooltool_unreal/sessions`
+elsewhere). Sessions are never deleted by the server.
+
+To resume after a lost connection or a restarted server, Unreal sends `hello` with
+`session`. The server rebuilds the game by replaying the saved strokes from the saved
+rack (one simulation per shot played) and checks the last shot against its file. The
+answer is `welcome` with `table`, `session` and `resumed: true`, then (after `ready`,
+if not yet ready) a `state` event with `table`, `session` and `resumed: true`. If the
+server already runs that session, nothing is rebuilt. Errors, after which the
+connection stays open for a plain `hello`: `invalid_field` for a bad id, `not_found`
+for an unknown session (or when saving is off), `internal` for a damaged one.
 
 **`ack`** (both, answer): fields as given by the request above; for `show`, none.
 
@@ -312,8 +395,8 @@ A Python handler that raises answers `internal`; the connection stays open.
 - **Game:** `hello` → `welcome` [→ `ready`] → `new_game` → `state` → repeatedly
   (`place_cue_ball` → `ack`)? (`call_shot` → `ack`)? `shoot` → `shot` + frame →
   `state`; any time `replay` → `shot` + frame. On a lost connection, Unreal restarts
-  the server and starts again from `hello`; resuming the game is A6's (A6 adds the
-  fields or the one message type it needs here).
+  the server if needed and sends `hello` with the `session` of the running game →
+  `welcome` [→ `ready`] → `state` (see "Sessions").
 - **Viewer:** script: `serve_in_background("viewer")` → `launch_unreal(url,
   "viewer")` → `wait_for_client()` → `show` (+ frames) → `ack` → next `show` or
   `stop()`.
@@ -349,8 +432,17 @@ Flags: bit 0 (`1`) `POCKETED`, the ball ends the shot in a pocket; bit 1 (`2`)
   at the start of the shot**: the first sample is the identity. It is pooltool's own
   integration of the angular velocity (`ani.utils.as_quaternion`), applied in the
   world frame: `q_i = dq_i · q_{i-1}`.
-- Pocket drops and balls leaving the table are **more samples of that ball** (A3);
-  the skeleton does not write them yet.
+- Pocket drops and balls leaving the table are **more samples of that ball** (A3):
+  - **Pocket drop** (`POCKETED`): pooltool's pocket event puts the ball on the pocket
+    floor at once. From the event on, the samples are replaced by a render-only fall:
+    free fall in `z` to `−depth` (about 0.15 s), `x` and `y` easing from the rim to the
+    pocket centre, spin kept until landing; the last sample is pooltool's pocketed
+    state.
+  - **Off-table tail** (`LEFT_TABLE`, 3D physics only): from the `ball_off_table`
+    event, pooltool's own tail (`pooltool.ani.off_table.with_tail`): the exit state
+    plus 1 s of flight, bounces and skid, against `geometry.table_box`.
+  - Both feed back into nothing (the physics and rules do not see them), and both may
+    run past the shot's `duration`.
 - A ball's samples need not be evenly spaced, and `t` is non-decreasing (two equal
   neighbours can occur at the end). A ball that does not move may have as few as two
   samples. Balls are in the order of `system.balls`.
@@ -361,7 +453,10 @@ Flags: bit 0 (`1`) `POCKETED`, the ball ends the shot in a pocket; bit 1 (`2`)
 Between neighbouring samples: positions linear, rotations slerp (shortest path).
 Before a ball's first sample it holds the first, after its last it holds the last;
 a ball with `POCKETED` or `LEFT_TABLE` is hidden after its last sample. Playback ends
-at the largest `t` of any ball (`t_end`).
+at the largest `t` of any ball (`t_end`), which may be later than `duration`. When two
+neighbouring samples have the same `t`, the later one applies from that time on.
+`ptserver.trajectory.sample_track` and `ue/PoolToolCore` (`Sampling.h`) implement
+exactly this.
 
 ### 4.4 Axes and units: pooltool to Unreal
 
@@ -403,55 +498,63 @@ player) implement exactly these, and the golden fixtures of A3 test them.
 
 ---
 
-## 6. Ownership in wave A
+## 6. Ownership
 
 Each package edits only its own files. Shared files are A2's; others ask through
 `needs_from_others`. Tests: `tests/ptserver/test_<topic>.py` of the package; reports:
-`plan/wave-a/<ID>.md`.
+`plan/wave-a/<ID>.md`. Since the wave A merge the integrator owns `unreal`, this file,
+`tests/ptserver/conftest.py`, `tests/ptserver/test_integration.py` and
+`plan/wave-a/SUMMARY.md`, and may touch any file to make the packages fit; the table
+says who answers for what in wave A.
 
 | Package | Owns |
 |---|---|
 | A0 | `ue_port/CONTRACT.md` (afterwards the integrator), `tests/ptserver/test_skeleton.py`, `plan/wave-a/A0.md` |
-| A1 decouple Panda3D | `pooltool/` (internals, so that `import pooltool` loads no Panda3D), **except** `pooltool/interact.py`; `tests/ptserver/test_decoupling.py` |
-| A2 game server | `ptserver/__init__.py`, `ptserver/__main__.py`, `ptserver/protocol.py`, `ptserver/server.py`, `ptserver/game.py`, `ptserver/requirements.txt`; `tests/ptserver/test_game.py`, `test_server.py` |
+| A1 decouple Panda3D | `pooltool/` (internals, so that `import pooltool` loads no Panda3D), **except** `pooltool/interact.py`; `pooltool/resources.py` (new); `tests/test_no_panda3d_import.py` (the contract had `tests/ptserver/test_decoupling.py`) |
+| A2 game server | `ptserver/__init__.py`, `ptserver/__main__.py`, `ptserver/protocol.py`, `ptserver/server.py`, `ptserver/game.py`, `ptserver/requirements.txt`; `tests/ptserver/test_game_server.py` (the contract had `test_game.py` and `test_server.py`) |
 | A3 shot export | `ptserver/trajectory.py`, `ue/fixtures/`; `tests/ptserver/test_trajectory.py` |
 | A4 C++ drafts | `ue/PoolToolCore/`, `ue/drafts/` |
-| A5 geometry and mockups | `ptserver/geometry.py`, `ue/mockups/`; `tests/ptserver/test_geometry.py` |
-| A6 session | `ptserver/session.py` (shot history, persistence, resume, error handling); merges A2's branch first; `tests/ptserver/test_session.py` |
+| A5 geometry and mockups | `ptserver/geometry.py`, `ue/mockups/`; `tests/ptserver/test_geometry.py`, `tests/ptserver/test_mockups.py` |
+| A6 session | `ptserver/session.py` (shot history, persistence, resume, error handling); `tests/ptserver/test_session.py` |
 | A7 viewer | `ptserver/viewer.py`, `ptserver/launch.py`, and of pooltool **only `pooltool/interact.py`** (where `pt.show` is defined); `tests/ptserver/test_viewer.py` |
-| A8 frame export | `ptserver/frames.py`; `tests/ptserver/test_frames.py` |
+| A8 frame export | `ptserver/frames.py`; `tests/ptserver/test_frames.py`, `tests/ptserver/fake_unreal_export.py` |
 
-**The `pt.show` hook (A7).** `pooltool/interact.py` keeps its API. Its `show()` hands
-over to `ptserver.viewer.show(*args, **kwargs)` when the environment variable
-`POOLTOOL_FRONTEND` is `unreal` (default `panda3d`: unchanged behaviour). A7 also makes
-`interact.py` import `pooltool.ani.animate` lazily (inside `show`, and `Game` /
-`ShotViewer` through a module `__getattr__`), which removes the Panda3D import that
-`interact.py` adds to `import pooltool`. A1 makes `pooltool/__init__.py` take `Game`
-lazily from there. The two meet at the integrator's merge; A1's test of "no Panda3D on
-import" may mark the `interact.py` part as expected to fail until then.
+**The `pt.show` hook (A7).** `pooltool/interact.py` keeps its API and adds one keyword:
+`show(*args, backend=None, **kwargs)`. With `backend="unreal"`, or without the argument
+when the environment variable `POOLTOOL_FRONTEND` is `unreal` (any case), it hands over
+to `ptserver.viewer.show(*args, **kwargs)`; `"panda3d"` or nothing set keeps pooltool's
+own window and imports no `ptserver`. Any other value raises `ValueError` naming where
+it came from. (A7 also read `POOLTOOL_VIEWER`; the merge kept only the contract's
+name.) `interact.py` imports `pooltool.ani.animate` lazily (inside `show`, and `Game` /
+`ShotViewer` through a module `__getattr__`), and `pooltool/__init__.py` takes
+`interact`, `Game` and `show` lazily (A1), so `import pooltool` loads no Panda3D. The
+Panda3D window settings are applied when the interface is first imported
+(`pooltool/ani/globals.py`), no longer on `import pooltool`.
 
 ---
 
 ## 7. Python functions the packages rely on
 
-All in `ptserver`, importable without Unreal and without a window.
+All in `ptserver`, importable without Unreal, without a window and without Panda3D
+(`tests/ptserver/test_integration.py` checks the last).
 
 **`ptserver.protocol`** (A2): `PROTOCOL_VERSION`, `HOST`, `PORT_LINE_PREFIX`,
 `MAX_MESSAGE_BYTES`, the envelope keys (`TYPE`, `ID`, `RE`, `BINARY_FOLLOWS`, `MORE`),
-`Mode`, `MsgType`, `ErrorCode`, `ProtocolError(code, message)` (raise in a handler to
-answer with `error`), `RemoteError` (Unreal answered with `error`), `encode(msg) ->
-str`, `decode(text) -> dict`, `make(type, **fields) -> dict`, `reply(request, type,
-**fields) -> dict`, `error(code, message, re=None) -> dict`, `require(msg, name,
-kind)`, `optional(msg, name, kind, default)`.
+`Mode`, `MODES`, `MsgType`, `ErrorCode`, `ProtocolError(code, message)` (raise in a
+handler to answer with `error`), `RemoteError` (Unreal answered with `error`),
+`encode(msg) -> str`, `decode(text) -> dict`, `make(type, **fields) -> dict`,
+`reply(request, type, **fields) -> dict`, `error(code, message, re=None) -> dict`,
+`require(msg, name, kind)`, `optional(msg, name, kind, default)`.
 
 **`ptserver.server`** (A2)
 
 ```python
 Server(mode="game", *, port=0, warmup=None, once=False, install=True)
     .register(message_type, handler, *, replace=False)   # handler: async (Connection, Message) -> None
+    .handlers: dict[str, Handler]
     .welcome_fields: list[Callable[[Connection], Mapping]]  # extra welcome fields
-    .state: dict          # server-wide state for handlers (game, session)
-    .mode, .port, .url, .ready, .connections
+    .state: dict          # server-wide state for handlers (game, shots, session, session_dir)
+    .mode, .port, .url, .ready, .connections, .addresses
     async .start() -> port; .stop(); .wait_stopped(); .wait_for_client() -> Connection
 Connection
     .send(msg, binaries=())           # header, then the binaries, nothing in between
@@ -466,54 +569,93 @@ install_handlers(server)      # calls install(server) of each listed module that
 serve_in_background(mode="viewer", *, port=0, warmup=None, install=True) -> BackgroundServer
 BackgroundServer: .url, .port, .server, .loop, .run(coro, timeout=None),
                   .wait_for_client(timeout=None) -> Connection, .stop(), context manager
+limit_blas_threads(); check_numba_cache_dir() -> str | None   # the warning, if any
 main(argv=None) -> int        # python -m ptserver
 ```
 
 Every handler module has `install(server: Server) -> None`, which registers its
 handlers and welcome fields; the module is already listed in `INSTALLERS`, so no
-package edits `server.py` to plug in. Handlers run on the event loop: heavy work
-(`simulate`, encoding a break) goes through `await asyncio.to_thread(...)`. A handler
-module imports pooltool at its top, never lazily inside a handler: pooltool's circular
-imports fail when two threads import it at once (seen in A0's first live start).
+package edits `server.py` to plug in. `ptserver.game` and `ptserver.session` install
+only in game mode; viewer and export servers get no game handlers. Handlers run on the
+event loop: heavy work (`simulate`, encoding a break) goes through `await
+asyncio.to_thread(...)`. A handler module imports pooltool at its top, never lazily
+inside a handler: pooltool's circular imports fail when two threads import it at once
+(seen in A0's first live start).
 
-**`ptserver.game`** (A2): `install(server)`, `warm_up()`. A2 keeps the running game in
-`server.state["game"]` and the played shots (`System` objects, in order) in
-`server.state["shots"]`; A6 takes these over into `session.py`.
+**`ptserver.game`** (A2): `install(server)`, `warm_up()`, `Match` (one game without
+networking: `state()`, `place_cue_ball()`, `call_shot()`, `check_stroke()`, `play()`,
+`replay()`), `Stroke`, `PlayedShot`, `current_match(server)`, `MAX_V0` (15 m/s), `DT`.
+The running game is `server.state["game"]` (a `Match`), its simulated shots
+`server.state["shots"]` (`System`s as simulated, before the ruleset respots balls, so a
+replay is byte-identical).
 
-**`ptserver.trajectory`** (A3): `encode_shot(system, dt=DEFAULT_DT) -> bytes`,
-`decode_shot(data) -> Trajectory` (`.version`, `.dt`, `.balls: dict[str, BallTrack]`
-with `.id`, `.flags`, `.samples` of shape `(n, 8)` float32), `shot_header(system,
+**`ptserver.session`** (A6): `install(server)` (wraps A2's handlers, takes over
+`replay`, adds the clean shutdown), `session_dir(server=None)`, `history(match) ->
+MultiSystem`, `load_history(root, session_id) -> MultiSystem`, `load_match(root,
+session_id)`, `list_sessions(root)`, `save(server)`, `check_session_id(value)`,
+`new_session_id()`, `Session`, `SESSION_DIR_ENV` (`POOLTOOL_SESSION_DIR`),
+`SESSION_FILE`.
+
+**`ptserver.trajectory`** (A3): `encode_shot(system, dt=DEFAULT_DT, box=None) -> bytes`
+(pocket drops and off-table tails included; `box` defaults to `geometry.table_box` and
+is only needed when a ball leaves the table), `decode_shot(data) -> Trajectory`
+(`.version`, `.dt`, `.balls: dict[str, BallTrack]` with `.id`, `.flags`, `.samples` of
+shape `(n, 8)` float32), `shot_tracks(system, dt, box)`, `ball_track(system, ball_id,
+dt, box)`, `pocket_drop(system, ball_id, history, dt)`, `shot_header(system,
 dt=DEFAULT_DT, index=0) -> dict`, `events_json(system) -> list[dict]`,
-`ball_samples(ball, dt)`, `encode_tracks(tracks, dt, flags=None)`,
-`integrate_rotation(w, t)`, `BallFlag`, `DEFAULT_DT` (0.01 s).
+`ball_samples(ball, dt)` (plain motion, no tails), `encode_tracks(tracks, dt,
+flags=None)`, `integrate_rotation(w, t)`, `sample_track(samples, t, flags=0)`
+(playback of 4.3), `slerp`, `to_unreal_position`, `to_unreal_quat` (4.4),
+`write_fixtures(out_dir)`, `benchmark()`, `BallFlag`, `DEFAULT_DT` (0.01 s).
+CLI: `python -m ptserver.trajectory fixtures [--out DIR]` rebuilds `ue/fixtures/`
+(rerun it whenever the trajectory, the table box or pooltool's physics changes; a test
+says so), `python -m ptserver.trajectory bench` times `encode_shot`.
 
 **`ptserver.geometry`** (A5): `table_geometry(table) -> dict` (a `TableGeometry`),
-`table_box(table) -> pooltool.ani.table_box.TableBox` (without Panda3D; A3 uses it for
-the off-table tails), `camera_json(camera_state | None) -> dict | None`.
+`table_box(table) -> pooltool.ani.table_box.TableBox` (without Panda3D, from the `.glb`
+or the carom rails), `camera_json(camera_state | None, aspect_ratio=1.6) -> dict |
+None`.
 
-**`ptserver.session`** (A6): `install(server)`.
+**`ptserver.viewer`** (A7): `show(shot_or_shots, title=None, camera_state=None, *,
+parallel=False, executable=None, project=None, extra_args=(), dt=0.01, timeout=300)
+-> None` (a `System`, a `MultiSystem` or a sequence of systems; `camera_state` a
+pooltool `CameraState` or a protocol `Camera` dict; `title=None` is sent as `""`;
+returns on `ack`, keeping Unreal for the next call, or when Unreal disconnects, which
+ends the session), `close()` (ends the session; also runs at exit; Unreal still
+running 10 s after its connection closed is killed), `show_message(...) -> (request,
+frames)` (the `show` request without sending it), `install(server)`.
 
-**`ptserver.viewer`** (A7): `show(shot_or_shots, title="", camera_state=None, *,
-parallel=False) -> None`, `install(server)`.
-
-**`ptserver.launch`** (A7): `unreal_command(server_url, mode, *, executable=None,
-project=None, extra_args=()) -> list[str]`, `launch_unreal(...same...) -> Popen`.
-Unreal is found through `executable`, else `POOLTOOL_UNREAL_EXE`; an editor build
-also needs `project` or `POOLTOOL_UNREAL_PROJECT`.
+**`ptserver.launch`** (A7): `unreal_executable(executable=None) -> str`,
+`unreal_command(server_url, mode, *, executable=None, project=None, extra_args=()) ->
+list[str]`, `launch_unreal(...same...) -> Popen`. Unreal is found through
+`executable`, else `POOLTOOL_UNREAL_EXE` (`FileNotFoundError` naming both when neither
+is set, or when the file does not exist); an editor build also needs `project` or
+`POOLTOOL_UNREAL_PROJECT`. A `.py` file stands in for Unreal and runs with the current
+Python (the fakes in the tests, or a developer's debug client).
 
 **`ptserver.frames`** (A8): `encode_image(pixels, index) -> bytes`,
 `decode_image(data) -> (index, pixels (h, w, c))`, `render(system, size=(230, 144),
-fps=30.0, camera_state=None, gray=False) -> NDArray[uint8]` (the counterpart of
-`pooltool.ani.image.image_stack`; files are written by pooltool's existing
-`ani/image/io.py`), `install(server)`.
+fps=30.0, camera_state=None, gray=False, *, hud=False, executable=None, project=None,
+extra_args=(), connect_timeout=120, part_timeout=120, dt=0.01) -> NDArray[uint8]`
+(the counterpart of `pooltool.ani.image.image_stack`: `(N, h, w, 3)`, gray `(N, h,
+w)`), `export_frames(system, path, fmt, size, fps, camera, gray, *, hud, ext, prefix,
+...) -> Path` and `write_images(images, path, fmt, *, fps, ext, prefix) -> Path`
+(formats `FORMATS`: `zip`, `dir`, `hdf5`, `npy`, `gzip` through pooltool's
+`ani/image/io.py`, `gif` through `pooltool.ani.image.gif`),
+`expected_frame_count(t_end, fps)`, `install(server)`. Errors: `ValueError` for an
+answer that does not match the request, `RuntimeError` when Unreal exits or closes
+early, `TimeoutError`, `RemoteError` for Unreal's `error`.
 
 ---
 
-## 8. Skeleton status (A0)
+## 8. Status after wave A
 
-Working: transport, port line, envelope, dispatch in order, errors, `hello` /
-`welcome` / `ready`, requests from Python with answers in parts, the trajectory frame
-from `continuize` with real rotations (no pocket drops yet), the image frame codec,
-the Unreal command line. Stubs: game handlers (A2), `table_box` is an estimate and
-`camera_json` handles only `None` (A5), session (A6), `viewer.show` (A7),
-`frames.render` (A8).
+Working and tested in Python, against fakes of Unreal: transport, port line,
+envelope, dispatch in order, errors, `hello` / `welcome` / `ready`; all five game
+types with rules, ball in hand and calls; sessions with persistence, resume and
+rollback; trajectory frames with pocket drops and off-table tails; table geometry and
+camera conversion without Panda3D; the viewer and export flows. In C++
+(`ue/PoolToolCore`, MSVC): the frame codecs, the axis conversion and playback, also
+against the golden fixtures. Not yet met Unreal: everything on the Unreal side
+(`ue/drafts/` has never been compiled against Unreal) and the viewer and export flows
+with a real Unreal.

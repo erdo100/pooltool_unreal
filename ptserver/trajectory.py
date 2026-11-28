@@ -386,8 +386,10 @@ def sample_track(
             samples[0, 4:8].astype(np.float64),
             True,
         )
-    if t > ts[-1]:
-        hidden = bool(flags & (BallFlag.POCKETED | BallFlag.LEFT_TABLE))
+    if t >= ts[-1]:
+        # At the last time itself the last sample applies, even when an earlier one
+        # has the same time (as in ue/PoolToolCore); hidden only after it
+        hidden = t > ts[-1] and bool(flags & (BallFlag.POCKETED | BallFlag.LEFT_TABLE))
         return (
             samples[-1, 1:4].astype(np.float64),
             samples[-1, 4:8].astype(np.float64),

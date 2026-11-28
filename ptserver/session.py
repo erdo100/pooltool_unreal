@@ -41,8 +41,8 @@ close, the session is written once more, the process exits 0.
 The session folder is, in this order: ``Server.state["session_dir"]``, the environment
 variable ``POOLTOOL_SESSION_DIR`` (an empty value switches persistence off), then
 ``%LOCALAPPDATA%\\pooltool_unreal\\sessions`` (``~/.local/share/pooltool_unreal/sessions``
-elsewhere). ``python -m ptserver.session_cli --session-dir DIR ...`` sets it from the
-command line.
+elsewhere). ``python -m ptserver --session-dir DIR ...`` sets it from the command
+line.
 """
 
 from __future__ import annotations

@@ -21,6 +21,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection, connect
 
 import pooltool as pt
+from pooltool.events.datatypes import EventType
 from ptserver import protocol as P
 from ptserver.frames import decode_image, encode_image
 from ptserver.launch import unreal_command
@@ -142,9 +143,26 @@ def test_trajectory_round_trip(simulated: pt.System):
     for ball_id, track in shot.balls.items():
         rvws, _, ts = reference.balls[ball_id].history_cts.vectorize()
         assert track.samples.dtype == np.float32
-        assert track.samples.shape == (len(ts), FLOATS_PER_SAMPLE)
-        np.testing.assert_allclose(track.samples[:, 0], ts, atol=1e-6)
-        np.testing.assert_allclose(track.samples[:, 1:4], rvws[:, 0, :], atol=1e-6)
+        assert track.samples.shape[1] == FLOATS_PER_SAMPLE
+        # A pocketed ball (or one that left the table) carries A3's render tail from
+        # its event on, so only the motion before that matches plain continuize
+        if track.flags:
+            exit_time = min(
+                event.time
+                for event in simulated.events
+                if ball_id in event.ids
+                and event.event_type
+                in (EventType.BALL_POCKET, EventType.BALL_OFF_TABLE)
+            )
+            count = int(np.count_nonzero(ts < exit_time))
+            assert 0 < count < track.samples.shape[0]
+        else:
+            count = len(ts)
+            assert track.samples.shape[0] == count
+        np.testing.assert_allclose(track.samples[:count, 0], ts[:count], atol=1e-6)
+        np.testing.assert_allclose(
+            track.samples[:count, 1:4], rvws[:count, 0, :], atol=1e-6
+        )
         assert np.all(np.diff(track.samples[:, 0]) >= 0)
         quats = track.samples[:, 4:8]
         np.testing.assert_allclose(quats[0], [1, 0, 0, 0])

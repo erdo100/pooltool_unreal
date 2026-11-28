@@ -23,7 +23,6 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from pooltool.ani.constants import model_dir
 from pooltool.ani.table_box import TableBox
 from pooltool.objects.table.collection import TABLE_SPECS
 from pooltool.objects.table.datatypes import Table
@@ -33,6 +32,7 @@ from pooltool.objects.table.specs import (
     SnookerTableSpecs,
     TableType,
 )
+from pooltool.resources import model_dir
 
 # Design numbers for the procedurally built carom table. pooltool has no model for it;
 # these are plain choices, a regulation table's frame is about this size.

@@ -22,6 +22,15 @@ consistent C++ and agree with ptserver's messages, nothing about Unreal itself.
 Protocol structs keep pooltool's units and axes, as on the wire; convert with
 `PtUnits` where a value meets the scene, never in the structs.
 
+**Not in the structs yet** (optional fields the contract gained at the wave A merge;
+the drafts ignore them like any unknown field, and the smoke test lists them as
+`not yet in the drafts`, see `NotYetInTheDrafts`): `session` in `hello`, `welcome`
+and `state` and `resumed` in `welcome` and `state` (C1, resume after a crash);
+`table_geometries` and `game_defaults` in `welcome` (C7, the game setup menu);
+`cushion_width`, `cushion_height`, `diamonds` and `carom` in `TableGeometry` (C3, the
+procedural carom table); `up` in `Camera` (C5). Whoever adds one removes it from
+`NotYetInTheDrafts`.
+
 ## Moving them into the Unreal project (wave B/C)
 
 1. Copy `PoolToolUE/Public` and `PoolToolUE/Private` into the module; set

@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 BACKENDS = ("panda3d", "unreal")
 """The front ends :func:`show` can open."""
 
-BACKEND_VARIABLES = ("POOLTOOL_VIEWER", "POOLTOOL_FRONTEND")
+BACKEND_VARIABLES = ("POOLTOOL_FRONTEND",)
 """Environment variables that choose the front end of :func:`show` when its
 ``backend`` argument is not given, looked up in this order."""
 
@@ -48,8 +48,7 @@ def show(*args, backend: str | None = None, **kwargs):
             The front end: ``"panda3d"`` (pooltool's own window) or ``"unreal"``
             (the Unreal Engine viewer, ``ptserver.viewer.show``, which takes
             further keyword arguments). If not given, the environment variable
-            ``POOLTOOL_VIEWER`` decides, then ``POOLTOOL_FRONTEND``; if neither is
-            set, ``"panda3d"``.
+            ``POOLTOOL_FRONTEND`` decides; if it is not set, ``"panda3d"``.
 
     Example:
 

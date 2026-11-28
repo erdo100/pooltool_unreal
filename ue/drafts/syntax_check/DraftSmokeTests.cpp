@@ -56,6 +56,24 @@ TSharedPtr<FJsonValue> ParseValue(const FString& Text)
 	return Value;
 }
 
+/**
+ * Optional fields that wave A added to CONTRACT.md after the drafts were written:
+ * hello/welcome/state session and resumed (A6), welcome table_geometries and
+ * game_defaults (A2), the table's cushion_width, cushion_height, diamonds and carom
+ * (A5), camera up (A5). The drafts ignore them as every receiver ignores unknown
+ * fields; wave C adds them to PtProtocol (C1, C3, C5, C7). Any other dropped field fails.
+ */
+const std::vector<std::string> NotYetInTheDrafts = {
+	"session", "resumed", "table_geometries", "game_defaults", "cushion_width",
+	"cushion_height", "diamonds", "carom", "up"};
+
+std::vector<std::string> NotYetInTheDraftsSeen;
+
+bool IsNotYetInTheDrafts(const std::string& Field)
+{
+	return std::find(NotYetInTheDrafts.begin(), NotYetInTheDrafts.end(), Field) != NotYetInTheDrafts.end();
+}
+
 /** Python's fields must come back unchanged; C++ may add only the listed defaults. */
 void CompareJson(const TSharedPtr<FJsonValue>& Python, const TSharedPtr<FJsonValue>& Cpp, const std::string& Path,
 	const std::vector<std::string>& AllowedExtra, std::vector<std::string>& Problems)
@@ -109,7 +127,14 @@ void CompareJson(const TSharedPtr<FJsonValue>& Python, const TSharedPtr<FJsonVal
 			const std::string Child = Path + "." + Narrow(Entry.Key);
 			if (!B.HasField(Entry.Key))
 			{
-				Problems.push_back(Child + ": dropped by C++");
+				if (IsNotYetInTheDrafts(Narrow(Entry.Key)))
+				{
+					NotYetInTheDraftsSeen.push_back(Child);
+				}
+				else
+				{
+					Problems.push_back(Child + ": dropped by C++");
+				}
 				continue;
 			}
 			CompareJson(Entry.Value, B.TryGetField(Entry.Key), Child, AllowedExtra, Problems);
@@ -227,6 +252,10 @@ PT_FIXTURE_TEST(PythonMessagesReadAndWriteBack)
 		}
 	}
 	std::printf("    %d messages\n", Checked);
+	for (const std::string& Field : NotYetInTheDraftsSeen)
+	{
+		std::printf("    not yet in the drafts: %s\n", Field.c_str());
+	}
 	PT_EXPECT(Checked == 17);
 }
 
@@ -255,7 +284,10 @@ PT_FIXTURE_TEST(ShotHeaderFromPtserverMatchesItsFrame)
 	FPtTrajectory Trajectory;
 	PT_REQUIRE(FPtTrajectory::Parse(TConstArrayView<uint8>(Bytes.data(), static_cast<int32>(Bytes.size())), Trajectory, Error));
 	PT_EXPECT_NEAR(Trajectory.GetNominalDt(), Shot.Header.Dt, 1e-8);
-	PT_EXPECT_NEAR(Trajectory.GetEndTime(), Shot.Header.Duration, 1e-6); // float32 in the frame
+	// Pocket drops may run past the last event (CONTRACT.md 4.2, 4.3), never end before
+	// it; the example shot pots two balls, whose falls take about 0.15 s
+	PT_EXPECT(Trajectory.GetEndTime() >= Shot.Header.Duration - 1e-6); // float32 in the frame
+	PT_EXPECT(Trajectory.GetEndTime() <= Shot.Header.Duration + 0.5);
 }
 
 PT_TEST(EnvelopeFollowsProtocolDecode)

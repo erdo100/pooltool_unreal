@@ -215,9 +215,9 @@ def _process_of_next_launch(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 def test_pt_show_sends_a_system_to_unreal(
     fake_out: Path, monkeypatch: pytest.MonkeyPatch, shots: list[pt.System]
 ):
-    """``POOLTOOL_VIEWER=unreal``: ``pt.show`` starts Unreal in viewer mode, sends the
-    shot with its trajectory frame, and returns when Unreal leaves"""
-    monkeypatch.setenv("POOLTOOL_VIEWER", "unreal")
+    """``POOLTOOL_FRONTEND=unreal``: ``pt.show`` starts Unreal in viewer mode, sends
+    the shot with its trajectory frame, and returns when Unreal leaves"""
+    monkeypatch.setenv("POOLTOOL_FRONTEND", "unreal")
     pt.show(shots[0], title="one shot")
 
     record = _read(fake_out)
@@ -454,29 +454,23 @@ def recorders(
     return calls
 
 
-def test_backend_argument_and_variables_choose_the_front_end(
+def test_backend_argument_and_variable_choose_the_front_end(
     recorders: dict[str, list[Any]], monkeypatch: pytest.MonkeyPatch
 ):
     pt.show("shot", "title", backend="unreal", parallel=True)
     assert recorders["unreal"] == [(("shot", "title"), {"parallel": True})]
 
-    monkeypatch.setenv("POOLTOOL_FRONTEND", "unreal")
-    pt.show("by frontend")
-    monkeypatch.setenv("POOLTOOL_VIEWER", "Unreal")
-    pt.show("by viewer")
-    assert [args for args, _ in recorders["unreal"][1:]] == [
-        ("by frontend",),
-        ("by viewer",),
-    ]
-
-    monkeypatch.setenv("POOLTOOL_VIEWER", "panda3d")
-    pt.show("viewer variable first")
+    # Only the contract's variable counts (ue_port/CONTRACT.md 6)
+    monkeypatch.setenv("POOLTOOL_VIEWER", "unreal")
+    pt.show("other variable ignored")
+    monkeypatch.setenv("POOLTOOL_FRONTEND", "Unreal")
+    pt.show("by variable")
     pt.show("argument first", backend="panda3d")
+    assert [args for args, _ in recorders["unreal"][1:]] == [("by variable",)]
     assert recorders["panda3d"] == [
-        (("viewer variable first",), {}),
+        (("other variable ignored",), {}),
         (("argument first",), {}),
     ]
-    assert len(recorders["unreal"]) == 3
 
 
 def test_unknown_front_end_is_an_error(
@@ -484,8 +478,8 @@ def test_unknown_front_end_is_an_error(
 ):
     with pytest.raises(ValueError, match="backend='vulkan'"):
         pt.show("shot", backend="vulkan")
-    monkeypatch.setenv("POOLTOOL_VIEWER", "ogre")
-    with pytest.raises(ValueError, match="POOLTOOL_VIEWER='ogre'"):
+    monkeypatch.setenv("POOLTOOL_FRONTEND", "ogre")
+    with pytest.raises(ValueError, match="POOLTOOL_FRONTEND='ogre'"):
         pt.show("shot")
     assert recorders == {"panda3d": [], "unreal": []}
 

@@ -203,7 +203,12 @@ import pooltool
 
 assert "panda3d.core" not in sys.modules
 
+# interact.py loads the Panda3D interface only when it is used (pt.show, Game,
+# ShotViewer), and the settings must be in place by then
 import pooltool.interact
+
+assert "panda3d.core" not in sys.modules
+from pooltool.interact import ShotViewer  # noqa: F401
 from panda3d.core import ConfigVariableBool, ConfigVariableInt
 
 from pooltool.config import settings

@@ -7,6 +7,8 @@ This module stays import-light on purpose (no numpy, no pooltool, no websockets)
 ``python -m ptserver`` can limit numpy's math threads before numpy is first imported.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
+"""0.1.0 was A0's skeleton; 0.2.0 is wave A merged (all five game types, sessions,
+pocket drops, viewer and frame export). The protocol is still version 1."""
 
 __all__ = ["__version__"]
