@@ -185,34 +185,6 @@ namespace PtTableDemo
 			Tables.SyncBalls(State->Balls);
 		}
 
-		// The room for the demo only (D2 owns the real light and room): a dark floor, the
-		// lamp a little softer and a front light, as in a product photo, so that apron and
-		// base read as well as the cloth.
-		for (TActorIterator<AActor> It(&World); It; ++It)
-		{
-			if (It->ActorHasTag(TEXT("PtFloor")))
-			{
-				if (UStaticMeshComponent* Floor = It->FindComponentByClass<UStaticMeshComponent>())
-				{
-					Floor->SetMaterial(0, PtTableMaterials::Make(Floor, FPtSurfaceLook::Paint(FLinearColor::FromSRGBColor(FColor(46, 40, 36)), 0.85f)));
-				}
-			}
-			else if (It->ActorHasTag(TEXT("PtLamp")))
-			{
-				if (URectLightComponent* Lamp = It->FindComponentByClass<URectLightComponent>())
-				{
-					Lamp->SetIntensity(Lamp->Intensity * 0.55f);
-				}
-			}
-			else if (It->ActorHasTag(TEXT("PtSkyLight")))
-			{
-				if (USkyLightComponent* Sky = It->FindComponentByClass<USkyLightComponent>())
-				{
-					Sky->SetIntensity(Sky->Intensity * 3.5f);
-				}
-			}
-		}
-
 		// The camera.
 		const FPtTableBox& Box = Geometry->Box;
 		const double Cm = PoolToolCore::CentimetresPerMetre;
@@ -243,37 +215,26 @@ namespace PtTableDemo
 				Controller->SetViewTarget(Camera);
 			}
 		}
-		// The front light: from the camera's side, lower, aimed at apron and base.
-		const FVector LightAt(Location.X, Location.Y, FMath::Clamp(0.5 * Location.Z, 30.0, 120.0));
-		const FVector Aim(Target.X, Target.Y, 0.5 * Box.Floor * Cm);
-		if (ARectLight* Front = World.SpawnActor<ARectLight>(LightAt, (Aim - LightAt).Rotation(), Parameters))
+		// The level's own light (Scripts/build_level.py: lamp, fill, room) lights the demo. To see
+		// the base of the table, which the lamp leaves dark, -PtDemoFrontLight adds a light from
+		// the camera's side, lower, aimed at apron and base, as in a product photo.
+		if (FParse::Param(Command, TEXT("PtDemoFrontLight")))
 		{
-			URectLightComponent* Light = Front->RectLightComponent;
-			Light->SetMobility(EComponentMobility::Movable);
-			Light->SetIntensity(2500.0f);
-			Light->SetSourceWidth(260.0f);
-			Light->SetSourceHeight(140.0f);
-			Light->SetAttenuationRadius(1200.0f);
-			// A fill light: no shadows (its virtual shadow map hung the GPU now and then).
-			Light->SetCastShadows(false);
-			Light->SetLightColor(FLinearColor(1.0f, 0.96f, 0.9f));
-			UE_LOG(LogPoolTool, Log, TEXT("[Table] demo: front light at %s towards %s, %.0f %s, visible %d"), *LightAt.ToString(), *Aim.ToString(), Light->Intensity,
-				*StaticEnum<ELightUnits>()->GetNameStringByValue(static_cast<int64>(Light->IntensityUnits)), Light->IsVisible() ? 1 : 0);
-		}
-		else
-		{
-			UE_LOG(LogPoolTool, Warning, TEXT("[Table] demo: no front light"));
-		}
-		// The fill light from the camera's side too (a directional light reaches under the frame).
-		for (TActorIterator<AActor> It(&World); It; ++It)
-		{
-			if (It->ActorHasTag(TEXT("PtFill")))
+			const FVector LightAt(Location.X, Location.Y, FMath::Clamp(0.5 * Location.Z, 30.0, 120.0));
+			const FVector Aim(Target.X, Target.Y, 0.5 * Box.Floor * Cm);
+			if (ARectLight* Front = World.SpawnActor<ARectLight>(LightAt, (Aim - LightAt).Rotation(), Parameters))
 			{
-				It->SetActorRotation((Aim - LightAt).GetSafeNormal().Rotation() + FRotator(-12.0, 0.0, 0.0));
-				if (UDirectionalLightComponent* Fill = It->FindComponentByClass<UDirectionalLightComponent>())
-				{
-					Fill->SetIntensity(Fill->Intensity * 4.0f);
-				}
+				URectLightComponent* Light = Front->RectLightComponent;
+				Light->SetMobility(EComponentMobility::Movable);
+				Light->SetIntensityUnits(ELightUnits::Lumens);
+				Light->SetIntensity(12000.0f);
+				Light->SetSourceWidth(260.0f);
+				Light->SetSourceHeight(140.0f);
+				Light->SetAttenuationRadius(1200.0f);
+				// A fill light: no shadows (its virtual shadow map hung the GPU now and then).
+				Light->SetCastShadows(false);
+				Light->SetLightColor(FLinearColor(1.0f, 0.96f, 0.9f));
+				UE_LOG(LogPoolTool, Log, TEXT("[Table] demo: front light at %s towards %s, %.0f lm"), *LightAt.ToString(), *Aim.ToString(), Light->Intensity);
 			}
 		}
 		UE_LOG(LogPoolTool, Log, TEXT("[Table] demo: %s, style %s (%s), cloth %s, view %s, %d balls"), *TableName, *Tables.GetCaromStyle().ToString(),

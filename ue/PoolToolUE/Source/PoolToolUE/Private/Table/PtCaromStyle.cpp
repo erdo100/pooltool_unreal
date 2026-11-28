@@ -41,10 +41,11 @@ namespace
 		Style.LegInset = 0.11;
 		Style.Lamp = EPtLampStyle::Canopy;
 
-		// Dark walnut: the light parts of the wood texture lift the base colour.
-		const FPtSurfaceLook Walnut = FPtSurfaceLook::Wood(Srgb(58, 33, 19), Srgb(112, 68, 38), 0.30f, 3.0f, 0.38f);
+		// Dark walnut under a satin lacquer: the light parts of the wood texture lift the base
+		// colour; the coat gives the soft reflection of the lamp along the rail.
+		const FPtSurfaceLook Walnut = FPtSurfaceLook::Wood(Srgb(58, 33, 19), Srgb(112, 68, 38), 0.30f, 3.0f, 0.5f).WithCoat(0.65f, 0.16f);
 		FillAll(Style, Walnut);
-		Style.Look(EPtTablePart::Diamond) = FPtSurfaceLook::Paint(Srgb(236, 230, 214), 0.25f);
+		Style.Look(EPtTablePart::Diamond) = FPtSurfaceLook::Paint(Srgb(236, 230, 214), 0.35f).WithCoat(0.8f, 0.05f); // mother of pearl
 		Style.Look(EPtTablePart::Underside) = FPtSurfaceLook::Paint(Srgb(14, 12, 11), 0.9f);
 		Style.Look(EPtTablePart::Foot) = FPtSurfaceLook::Paint(Srgb(16, 16, 16), 0.5f);
 		Style.Look(EPtTablePart::LegTrim) = FPtSurfaceLook::Paint(Srgb(16, 16, 16), 0.5f);
@@ -79,10 +80,11 @@ namespace
 		Style.bHeaterPanel = true;
 		Style.Lamp = EPtLampStyle::Frame;
 
-		// Black-stained ash, the open grain filled light gold: the dark lines of the wood
-		// texture become gold.
-		const FPtSurfaceLook Ash = FPtSurfaceLook::Wood(Srgb(12, 11, 10), Srgb(196, 172, 122), 0.25f, -10.0f, 0.55f, 0.9f);
-		const FPtSurfaceLook Bronze = FPtSurfaceLook::Paint(Srgb(40, 35, 30), 0.55f, 0.75f);
+		// Black-stained ash, the open grain filled light gold (cerused): the dark lines of the
+		// wood texture become gold; a finer grain than the walnut (more repeats per metre) and
+		// an oiled, almost matt finish with a trace of coat.
+		const FPtSurfaceLook Ash = FPtSurfaceLook::Wood(Srgb(11, 10, 9), Srgb(204, 178, 124), 0.25f, -12.0f, 0.6f, 2.2f).WithCoat(0.2f, 0.4f);
+		const FPtSurfaceLook Bronze = FPtSurfaceLook::Paint(Srgb(40, 35, 30), 0.5f, 0.75f);
 		FillAll(Style, Ash);
 		Style.Look(EPtTablePart::RailEdge) = FPtSurfaceLook::Paint(Srgb(12, 12, 13), 0.62f);
 		Style.Look(EPtTablePart::Trim) = FPtSurfaceLook::Paint(Srgb(160, 158, 152), 0.32f, 1.0f);
@@ -119,14 +121,14 @@ namespace
 		Style.LegSize = 0.08;
 		Style.Lamp = EPtLampStyle::Canopy;
 
-		// Blue-grey anthracite in satin powder coat, black panels.
-		const FPtSurfaceLook Anthracite = FPtSurfaceLook::Paint(Srgb(66, 73, 84), 0.48f, 0.35f);
+		// Blue-grey anthracite in matt powder coat (rough, a little metallic), black panels.
+		const FPtSurfaceLook Anthracite = FPtSurfaceLook::Paint(Srgb(66, 73, 84), 0.62f, 0.3f);
 		FillAll(Style, Anthracite);
 		Style.Look(EPtTablePart::Trim) = FPtSurfaceLook::Paint(Srgb(196, 198, 200), 0.3f, 1.0f);
 		Style.Look(EPtTablePart::Insert) = FPtSurfaceLook::Paint(Srgb(10, 10, 11), 0.45f);
-		Style.Look(EPtTablePart::Diamond) = FPtSurfaceLook::Paint(Srgb(242, 242, 242), 0.3f);
+		Style.Look(EPtTablePart::Diamond) = FPtSurfaceLook::Paint(Srgb(242, 242, 242), 0.35f).WithCoat(0.8f, 0.05f);
 		Style.Look(EPtTablePart::Underside) = FPtSurfaceLook::Paint(Srgb(12, 12, 13), 0.9f);
-		Style.Look(EPtTablePart::Leg) = FPtSurfaceLook::Paint(Srgb(24, 24, 26), 0.3f);
+		Style.Look(EPtTablePart::Leg) = FPtSurfaceLook::Paint(Srgb(24, 24, 26), 0.55f, 0.2f);
 		Style.Look(EPtTablePart::Lamp) = FPtSurfaceLook::Paint(Srgb(50, 55, 63), 0.5f, 0.35f);
 		Style.Look(EPtTablePart::LampLight) = FPtSurfaceLook::Glow(FLinearColor(1.0f, 0.98f, 0.95f), 6.0f);
 		return Style;
@@ -150,13 +152,13 @@ namespace
 		Style.LegInset = 0.15;
 		Style.Lamp = EPtLampStyle::Canopy;
 
-		const FPtSurfaceLook Black = FPtSurfaceLook::Paint(Srgb(15, 15, 16), 0.32f, 0.1f);
+		const FPtSurfaceLook Black = FPtSurfaceLook::Paint(Srgb(15, 15, 16), 0.58f, 0.15f);
 		FillAll(Style, Black);
-		Style.Look(EPtTablePart::Rail) = FPtSurfaceLook::Paint(Srgb(17, 17, 18), 0.42f);
-		Style.Look(EPtTablePart::Diamond) = FPtSurfaceLook::Paint(Srgb(238, 238, 238), 0.3f);
+		Style.Look(EPtTablePart::Rail) = FPtSurfaceLook::Paint(Srgb(17, 17, 18), 0.6f, 0.1f);
+		Style.Look(EPtTablePart::Diamond) = FPtSurfaceLook::Paint(Srgb(238, 238, 238), 0.35f).WithCoat(0.8f, 0.05f);
 		Style.Look(EPtTablePart::Underside) = FPtSurfaceLook::Paint(Srgb(10, 10, 10), 0.9f);
-		Style.Look(EPtTablePart::Leg) = FPtSurfaceLook::Paint(Srgb(18, 18, 19), 0.35f, 0.3f);
-		Style.Look(EPtTablePart::Foot) = FPtSurfaceLook::Paint(Srgb(30, 30, 30), 0.6f);
+		Style.Look(EPtTablePart::Leg) = FPtSurfaceLook::Paint(Srgb(18, 18, 19), 0.55f, 0.25f);
+		Style.Look(EPtTablePart::Foot) = FPtSurfaceLook::Paint(Srgb(24, 24, 24), 0.85f); // rubber
 		Style.Look(EPtTablePart::Lamp) = FPtSurfaceLook::Paint(Srgb(20, 20, 21), 0.5f);
 		Style.Look(EPtTablePart::LampLight) = FPtSurfaceLook::Glow(FLinearColor(1.0f, 0.98f, 0.95f), 7.0f);
 		return Style;
@@ -191,8 +193,8 @@ FPtSurfaceLook FPtSurfaceLook::Cloth(const FLinearColor& InColor)
 	FPtSurfaceLook Look;
 	Look.Kind = EPtSurfaceKind::Cloth;
 	Look.Color = InColor;
-	Look.Roughness = 0.92f;
-	Look.Specular = 0.2f;
+	Look.Roughness = 0.88f;
+	Look.Specular = 0.25f;
 	Look.TextureScale = 6.0f;
 	return Look;
 }

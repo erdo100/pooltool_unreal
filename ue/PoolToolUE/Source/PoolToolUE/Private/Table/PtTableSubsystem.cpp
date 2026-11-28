@@ -300,6 +300,11 @@ void UPtTableSubsystem::PlaceRoom()
 	{
 		MoveTo(FindTagged(GetWorld(), TEXT("PtLamp")), Lamp - FVector(0.0, 0.0, 2.0));
 	}
+	else
+	{
+		// A model table has no lamp mesh, but the light hangs over it at the table's lights_height.
+		MoveTo(FindTagged(GetWorld(), TEXT("PtLamp")), FVector(Centre, Geometry->LightsHeight * PoolToolCore::CentimetresPerMetre - 2.0));
+	}
 }
 
 void UPtTableSubsystem::OnWorldBeginPlay(UWorld& InWorld)

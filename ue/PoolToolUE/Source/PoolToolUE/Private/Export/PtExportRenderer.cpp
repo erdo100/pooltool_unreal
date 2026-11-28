@@ -13,6 +13,7 @@
 #include "HAL/PlatformTime.h"
 #include "Materials/MaterialInterface.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/SceneCapture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
@@ -228,9 +229,29 @@ bool FPtSceneCaptureRenderer::Begin(UWorld& World, int32 InWidth, int32 InHeight
 	}
 	Capture->SetShowFlagSettings(Flags);
 
+	// The look of the game: a scene capture has no eye adaptation, which fixes the exposure at 1
+	// and ignores the level's post process volume. The level's light is in physical units (D2,
+	// Scripts/build_level.py) and its volume "PtExposure" sets a manual exposure, so the capture
+	// takes that volume's settings (exposure, bloom, vignette); at exposure 1 every frame would
+	// be white.
+	bool bFoundExposure = false;
+	for (TActorIterator<APostProcessVolume> It(&World); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("PtExposure")))
+		{
+			Capture->PostProcessSettings = It->Settings;
+			Capture->PostProcessBlendWeight = 1.0f;
+			Capture->ShowFlags.SetEyeAdaptation(true);
+			Capture->bAlwaysPersistRenderingState = true; // an exposure needs a view state, even a manual one
+			bFoundExposure = true;
+			break;
+		}
+	}
+	UE_LOG(LogPoolTool, Log, TEXT("[Export] exposure from the level's PtExposure volume: %s"), bFoundExposure ? TEXT("yes") : TEXT("no volume, exposure 1"));
+
 	const bool bLumen = CVarPtExportLumen.GetValueOnGameThread() != 0;
 	bPersistent = bLumen;
-	Capture->bAlwaysPersistRenderingState = bLumen;
+	Capture->bAlwaysPersistRenderingState = bLumen || bFoundExposure;
 	if (!bLumen)
 	{
 		// Lumen needs a persistent view state, which would make a frame depend on the ones
