@@ -1,0 +1,184 @@
+{
+ "type": "shot",
+ "id": 1,
+ "re": 1,
+ "binary_follows": 1,
+ "index": 0,
+ "dt": 0.01,
+ "duration": 5.370422641374406,
+ "events": [
+  {
+   "time": 0.0,
+   "type": "none",
+   "agents": [
+    {
+     "id": "dummy",
+     "type": "null"
+    }
+   ]
+  },
+  {
+   "time": 0.0,
+   "type": "stick_ball",
+   "agents": [
+    {
+     "id": "cue_stick",
+     "type": "cue"
+    },
+    {
+     "id": "cue",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 0.6018030522256285,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "cue",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 1.6057757014004115,
+   "type": "ball_ball",
+   "agents": [
+    {
+     "id": "cue",
+     "type": "ball"
+    },
+    {
+     "id": "object",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 1.680988054347073,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "cue",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 1.6850877994022535,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "object",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 3.6931953767502215,
+   "type": "rolling_spinning",
+   "agents": [
+    {
+     "id": "cue",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 4.375196723969081,
+   "type": "ball_linear_cushion",
+   "agents": [
+    {
+     "id": "object",
+     "type": "ball"
+    },
+    {
+     "id": "9",
+     "type": "linear_cushion_segment"
+    }
+   ]
+  },
+  {
+   "time": 4.393690803089326,
+   "type": "sliding_rolling",
+   "agents": [
+    {
+     "id": "object",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 4.970747125905837,
+   "type": "rolling_stationary",
+   "agents": [
+    {
+     "id": "object",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 5.370422641374406,
+   "type": "spinning_stationary",
+   "agents": [
+    {
+     "id": "cue",
+     "type": "ball"
+    }
+   ]
+  },
+  {
+   "time": 5.370422641374406,
+   "type": "none",
+   "agents": [
+    {
+     "id": "dummy",
+     "type": "null"
+    }
+   ]
+  }
+ ],
+ "cue": {
+  "V0": 2.2,
+  "phi": 88.0,
+  "theta": 0.0,
+  "a": -0.4,
+  "b": -0.5,
+  "cue_ball": "cue"
+ },
+ "result": {
+  "player": "Player 1",
+  "legal": true,
+  "reason": "",
+  "turn_over": false,
+  "game_over": false,
+  "winner": null,
+  "score": {
+   "Player 1": 0
+  },
+  "potted": [],
+  "next_player": 0
+ },
+ "replay": false,
+ "fixture": {
+  "name": "sumtothree_draw",
+  "description": "Sum to three: a stun-draw shot with left spin.",
+  "game_type": "SUMTOTHREE",
+  "table": "SUMTOTHREE_WIP",
+  "ball_ids": [
+   "cue",
+   "object"
+  ],
+  "flags": {
+   "cue": 0,
+   "object": 0
+  },
+  "sample_counts": {
+   "cue": 539,
+   "object": 539
+  },
+  "frame_bytes": 34592
+ }
+}
