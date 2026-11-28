@@ -312,7 +312,7 @@ def main() -> int:
     (out / "warm_numba_cache.cmd").write_text("\r\n".join(warm_cmd) + "\r\n", encoding="ascii")
 
     (python_dir / f"python{version}._pth").write_text(
-        "\n".join(["Lib", "DLLs", r"Lib\site-packages", r"..\app", ""]), encoding="utf-8"
+        "Lib\nDLLs\nLib\\site-packages\n..\\app\n", encoding="utf-8"
     )
 
     if not args.no_compile:

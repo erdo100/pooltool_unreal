@@ -45,7 +45,7 @@ SEED = 20261128
 
 
 def time_axis(seconds: float) -> np.ndarray:
-    return np.arange(int(round(seconds * RATE))) / RATE
+    return np.arange(round(seconds * RATE)) / RATE
 
 
 def mode(t: np.ndarray, freq: float, decay: float, amp: float = 1.0, phase: float = 0.0) -> np.ndarray:
@@ -80,7 +80,7 @@ def burst(t: np.ndarray, decay: float, rng: np.random.Generator, low: float | No
 
 def shift(x: np.ndarray, seconds: float, length: int) -> np.ndarray:
     out = np.zeros(length)
-    start = int(round(seconds * RATE))
+    start = round(seconds * RATE)
     if start < length:
         n = min(len(x), length - start)
         out[start : start + n] = x[:n]

@@ -50,7 +50,7 @@ def synthesise(root: str) -> str:
     script = os.path.join(root, "ue", "PoolToolUE", "Scripts", "audio", "synth_sounds.py")
     env = dict(os.environ, PYTHONNOUSERSITE="1")
     result = subprocess.run(
-        [find_python(root), script, "--out", out_dir], env=env, capture_output=True, text=True, cwd=root
+        [find_python(root), script, "--out", out_dir], env=env, capture_output=True, text=True, cwd=root, check=False
     )
     log(result.stdout.strip())
     if result.returncode != 0:

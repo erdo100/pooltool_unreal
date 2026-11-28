@@ -96,12 +96,11 @@ def main() -> int:
                 scalar(instance, "SheenRoughnessFactor", 0.55)
                 finish(instance)
                 cloths += 1
-        elif "wood" in name:
-            if reparent(instance, "ClearCoat"):
-                scalar(instance, "ClearCoatFactor", 0.35)
-                scalar(instance, "ClearCoatRoughnessFactor", 0.25)
-                finish(instance)
-                woods += 1
+        elif "wood" in name and reparent(instance, "ClearCoat"):
+            scalar(instance, "ClearCoatFactor", 0.35)
+            scalar(instance, "ClearCoatRoughnessFactor", 0.25)
+            finish(instance)
+            woods += 1
     unreal.log(f"build_look_materials: tables: {cloths} cloth(s) with a sheen, {woods} wood(s) with a coat")
     return 0
 
