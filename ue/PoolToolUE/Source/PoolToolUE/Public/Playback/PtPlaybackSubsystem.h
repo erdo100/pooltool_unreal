@@ -39,6 +39,8 @@ struct FPtPlaybackItem
 };
 
 DECLARE_MULTICAST_DELEGATE(FPtOnPlaybackFinished);
+/** Play was called with a valid shot (added by D3: the audio subsystem takes the shot's events from it). */
+DECLARE_MULTICAST_DELEGATE_OneParam(FPtOnPlaybackStarted, const FPtShotData& /*Shot*/);
 
 UCLASS()
 class POOLTOOLUE_API UPtPlaybackSubsystem : public UTickableWorldSubsystem
@@ -85,6 +87,9 @@ public:
 
 	/** Time reached the end (once per Play, also when reached by Seek). */
 	FPtOnPlaybackFinished OnFinished;
+
+	/** Broadcast at the end of Play (not PlayMany), when the shot is loaded and time is 0 (D3). */
+	FPtOnPlaybackStarted OnStarted;
 
 	// Added by C2 (not frozen).
 
