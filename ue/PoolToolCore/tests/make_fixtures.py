@@ -25,8 +25,8 @@ The image fixtures are ``image_rgb.ptim`` and ``image_gray.ptim`` (ptserver's
 ``encode_image``) and ``image.expected.txt`` with the RGB pixels and pooltool's gray
 conversion of them (``rgb2gray``).
 
-``messages.txt`` holds protocol messages for the drafts' smoke test
-(ue/drafts/syntax_check), one per line as ``<kind> <JSON text>``: ``welcome`` and
+``messages.txt`` holds protocol messages (once for the smoke test of A4's drafts; the
+Unreal module tests the protocol with ue/fixtures/protocol/messages.txt), one per line as ``<kind> <JSON text>``: ``welcome`` and
 ``error`` as a running ptserver sends them, the shot headers, events and table
 geometry from ptserver's own functions, and every other message built after
 CONTRACT.md 3.3 with ``ptserver.protocol.make``.

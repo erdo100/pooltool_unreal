@@ -30,7 +30,8 @@ the optional fields, rules and functions the packages added are recorded below.
 | `tests/ptserver/` | pytest tests of ptserver, one file per package: `test_<topic>.py`; `conftest.py` sends the sessions of every test to a temporary folder. |
 | `tests/test_no_panda3d_import.py` | That `import pooltool` and everything the server uses load no Panda3D (A1). |
 | `ue/PoolToolCore/` | Engine-independent C++ (standard C++20, no Unreal headers): trajectory and image frame codecs, the coordinate conversion of section 4.4, trajectory sampling and interpolation. |
-| `ue/drafts/` | Unreal-side C++ drafts (module `PoolToolUE`) written before Unreal is installed; wave B/C moves them into the Unreal project. |
+| `ue/PoolToolUE/` | The Unreal project (UE 5.8): module `PoolToolUE` (runtime; A4's drafts live in `Source/PoolToolUE/{Public,Private}/Core`), module `PoolToolUEEditor`, `Config/`, `Scripts/` (editor Python that makes every asset; `Content/` is generated, not versioned). Layout, interfaces and file ownership of wave C: `ue_port/WAVE_C.md` (B1). |
+| `ue/tools/` | PowerShell tools: `build.ps1`, `run_tests.ps1`, `editor_python.ps1`, `rebuild_assets.ps1`, `prefill_ddc.ps1`, `lock.ps1`; `make_protocol_samples.py` writes `ue/fixtures/protocol/` (B1). |
 | `ue/fixtures/` | Golden shots: `<name>.json` (the `shot` message as sent), `<name>.pttr` (its trajectory frame), `<name>.expected.json` (positions and rotations in Unreal units at fixed times). Unreal's tests compare against them. |
 | `ue/mockups/` | HTML mockups of HUD, menus and viewer (with PNG renders for the user). |
 | `ue_port/CONTRACT.md` | This file. |
@@ -656,5 +657,7 @@ rollback; trajectory frames with pocket drops and off-table tails; table geometr
 camera conversion without Panda3D; the viewer and export flows. In C++
 (`ue/PoolToolCore`, MSVC): the frame codecs, the axis conversion and playback, also
 against the golden fixtures. Not yet met Unreal: everything on the Unreal side
-(`ue/drafts/` has never been compiled against Unreal) and the viewer and export flows
-with a real Unreal.
+and the viewer and export flows with a real Unreal. *Wave B (B1):* the drafts compile
+in Unreal 5.8 as module `PoolToolUE` and pass the automation tests (golden fixtures,
+axes against FQuat/FRotator, every protocol message through Unreal's JSON); see
+`plan/wave-b/B1.md`.

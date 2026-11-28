@@ -162,3 +162,18 @@ errors.txt
 
 # pooltool settings of this checkout (POOLTOOL_CONFIG_DIR, set by the venv)
 .pooltool_config/
+
+# Unreal project ue/PoolToolUE (B1): build output, editor state and generated assets.
+# Content/ is made by the editor-Python scripts in ue/PoolToolUE/Scripts
+# (ue\tools\rebuild_assets.ps1) and never versioned; see ue_port/WAVE_C.md, "Assets".
+ue/PoolToolUE/Binaries/
+ue/PoolToolUE/Intermediate/
+ue/PoolToolUE/Saved/
+ue/PoolToolUE/DerivedDataCache/
+ue/PoolToolUE/Content/
+ue/PoolToolUE/Packaged/
+ue/PoolToolUE/.vs/
+ue/PoolToolUE/*.sln
+ue/PoolToolUE/*.code-workspace
+ue/PoolToolUE/Plugins/*/Binaries/
+ue/PoolToolUE/Plugins/*/Intermediate/

@@ -2,7 +2,7 @@
 //
 // Standard C++20 and the standard library only; no Unreal headers, no exceptions
 // thrown, no RTTI needed, so the same sources build in the test executable here and
-// inside the Unreal module PoolToolUE (see ue/drafts/). The contract it implements is
+// inside the Unreal module PoolToolUE (ue/PoolToolUE/Source/PoolToolUE). The contract it implements is
 // ue_port/CONTRACT.md: the trajectory frame (section 4), the axis and unit conversion
 // (4.4), playback (4.3) and the image frame (5).
 

@@ -2,7 +2,8 @@
 
 Engine-independent C++20 for the Unreal front end: standard library only, no Unreal
 headers, nothing thrown, no RTTI. The same sources build in the test executable here
-and inside the Unreal module `PoolToolUE` (see `ue/drafts/`). It implements
+and inside the Unreal module `PoolToolUE` (`ue/PoolToolUE/Source/PoolToolUE`, compiled
+from here by `Private/Core/PoolToolCoreUnity.cpp`). It implements
 `ue_port/CONTRACT.md`:
 
 | Header | What | Contract |
