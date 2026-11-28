@@ -27,6 +27,15 @@ reports: `plan/wave-d/D2.md`, `D3.md`, `D4.md`; the whole wave, with the frame t
 real 1920 x 1080, the first-frame GPU crashes and the open points for wave E, in
 `plan/wave-d/SUMMARY.md`.
 
+**Status after wave E4 (hardening):** the review findings of E1 to E3 are fixed or answered
+(the table is in E4's result), the tests E3 asked for exist, and the tools fail when
+something did not run: `run_tests.ps1` uses the checkout's venv by default and fails on
+skipped tests, `screenshot.ps1` fails when an autoplay failed, `autoplay_check.py` plays one
+checked game per game type, `package.ps1`'s smoke test renders from the main menu. The
+protocol changed in two places that are compatible with every client in this repository
+(CONTRACT.md 2): web pages are refused at the handshake, and the server keeps pooltool's
+settings in a folder of its own.
+
 ---
 
 ## 1. Commands (PowerShell, from the worktree root)
@@ -36,15 +45,18 @@ real 1920 x 1080, the first-frame GPU crashes and the open points for wave E, in
 | `ue\tools\build.ps1` | Build the editor target (`-Target Game` for `PoolToolUE.exe`, `-Clean` to rebuild). Takes a `ue-build` slot. Clean build of a fresh worktree about 100 s, an edited .cpp about 5 s, nothing to do about 2 s. |
 | `ue\tools\run_tests.ps1 [-Filter PoolToolUE.<Area>] [-NoBuild]` | Builds, then runs the automation tests headless (`-nullrhi`, no window, no GPU, no Python); prints failures; exit 0 pass, 1 fail, 2 crash/no tests, 3 lock or build failed. About 15 s for the tests (35 s on the first run in a fresh worktree: the asset registry is scanned once). |
 | `ue\tools\run_tests.ps1 -Gpu [-Filter PoolToolGpu.<Area>]` | The rendering tests (`PoolToolGpu.*`): editor with `-RenderOffscreen`, also takes the `gpu` lock. |
-| `ue\tools\run_tests.ps1 -Python venv` (or `-Python <python.exe>`) | Also runs C1's server tests (`PoolToolUE.Link.Server.*`) against the real ptserver (sets `POOLTOOL_PYTHON` for the editor); without it they skip with a warning. About 26 s of tests instead of 16. |
+| `ue\tools\run_tests.ps1 -Python venv` (or `-Python <python.exe>`) | Also runs C1's server tests (`PoolToolUE.Link.Server.*`) against the real ptserver (sets `POOLTOOL_PYTHON` for the editor). **Since wave E the default when the checkout has a `.venv`**; `-NoPython` runs without. A test that cannot run warns with `skipped: ...`, and such a warning fails the run unless `-AllowSkip` (a worktree without `.venv`: `-NoPython -AllowSkip`); `skipped: no Content/` (`PoolToolUE.Assets.Paths` without built assets) fails only with `-RequireContent`. About 26 s of tests instead of 16. |
 | `ue\tools\editor_python.ps1 -Script <file.py> [-Mode Editor] [-Gpu] [-Map /Game/...]` | Run an editor-Python script headless (commandlet by default). `-Mode Editor` runs a ticking editor, which quits when the script returns unless the script calls `unreal.EditorPythonScripting.set_keep_python_script_alive(True)` and later `False` (example: `ue\tools\editor\wait_for_compilation.py`). |
 | `ue\tools\rebuild_assets.ps1 [-Clean] [-Only <script>]` | Rebuild every generated asset: `Scripts\import_*.py`, then `Scripts\build_*.py`. Run it once in a fresh worktree before anything needs `Content/` (the level, tables, balls), and after every merge. |
 | `ue\tools\prefill_ddc.ps1` | Fill the shared shader cache with an offscreen editor on the default level (`gpu`). Done once by B1; rerun after new materials if you like. |
 | `ue\tools\screenshot.ps1 -Out <file.png> [-WaitLog '<text>'] [-GameArgs '<args>'] [-ResX 1280 -ResY 720] [-Count n -IntervalSeconds s] [-ViewTarget PtDefaultCamera]` | Start the game (`-game`, uncooked) offscreen with no window, wait for the ready condition (the log line `-WaitLog`, else the world has begun play; then `-WaitFrames` 30 and `-WaitSeconds` 2, and nothing compiling), write PNG(s) **with the UI** (UMG HUD and menus included), quit; prints the paths, exit 0 when they exist. Passes `-GameArgs` through, e.g. `-GameArgs '-PtMock -PtDemo=Table'` (in-process calls may also end with `-- -PtMock -PtDemo=Table`). Falls back to the level's `PtDefaultCamera` if no package set a view target. Takes `ue-build`, then `gpu`. About 15 to 20 s per run. |
-| `ue\tools\screenshot.ps1 -Out <file.png> -WaitLog '[Game] autoplay snapshot' -EachLog -Count <n+2> -WaitSeconds 0 -WaitFrames 2 -TimeoutMinutes 12 -GameArgs '-PtAutoplay=<n> -PtGameType=<TYPE> -PtPython=<python.exe>'` | A whole game without a person (section 7, "Autoplay"), from the main menu, with the real server: `-EachLog` takes the pictures after the first at each further log line with the wait text instead of `-IntervalSeconds` apart (before shot 1, while each shot plays, at the end). 50 to 120 s for 6 shots. |
+| `ue\tools\screenshot.ps1 -Out <file.png> -WaitLog '[Game] autoplay snapshot' -EachLog -Count <n+2> -WaitSeconds 0 -WaitFrames 2 -TimeoutMinutes 12 -GameArgs '-PtAutoplay=<n> -PtGameType=<TYPE> -PtPython=<python.exe>'` | A whole game without a person (section 7, "Autoplay"), from the main menu, with the real server: `-EachLog` takes the pictures after the first at each further log line with the wait text instead of `-IntervalSeconds` apart (before shot 1, while each shot plays, at the end). 50 to 120 s for 6 shots. Since wave E exit 1 when the log has `[Game] autoplay failed` (the autoplay pads its snapshot lines, so the pictures exist even then). |
+| `.venv\Scripts\python.exe ue\tools\autoplay_check.py [--types ...] [--shots 6] [--exe <PoolToolUE.exe>]` | Wave E: one autoplayed game per game type with the real server, offscreen, no pictures (`-PtAutoplayQuit`, which exits with 1 when the autoplay failed); passes when the log says `autoplay done: <TYPE>, <n> shot(s) played`, the pocket games placed a ball in hand, eight-ball called a shot, and the log has no LogPoolTool warning or error and no `DXGI_ERROR`. Holds `ue-build` and `gpu`. |
 | `.venv\Scripts\python.exe ue\tools\viewer_check.py` | `pt.show(..., backend="unreal")` end to end: a three-cushion shot and a MultiSystem (parallel mode), photographed offscreen (`--interactive` opens a window for a person instead). Run from the checkout root with `PYTHONNOUSERSITE=1`; holds `ue-build` and `gpu`. |
-| `.venv\Scripts\python.exe ue\tools\export_check.py` | `ptserver.frames.export_frames` into every format, read back and compared; holds `ue-build` and `gpu`. Both scripts use `ue\tools\pt_unreal.py` (engine, project, offscreen and screenshot arguments, locks). |
-| `ue\tools\package.ps1 [-SkipAssets] [-SmokeOnly]` | C10: the bundled Python runtime (`ue\packaging\`), the game target, BuildCookRun, the runtime next to `PoolToolUE.exe`, its check, the numba warm-up, and a smoke test (the packaged game plays two autoplayed shots with the bundled server). About 3.5 min with `-SkipAssets`; output `ue\PoolToolUE\Packaged\Windows\` (1.4 GB, ignored by git). |
+| `.venv\Scripts\python.exe ue\tools\export_check.py` | `ptserver.frames.export_frames` into every format, read back and compared; holds `ue-build` and `gpu`. Both scripts use `ue\tools\pt_unreal.py` (engine, project, offscreen and screenshot arguments, locks) and take `--exe <PoolToolUE.exe>` (wave E; or `POOLTOOL_UNREAL_EXE`) to start a packaged game instead of the project. |
+| `ue\tools\package.ps1 [-SkipAssets] [-SmokeOnly] [-SmokeGameType <TYPE>] [-SmokeShots <n>] [-SmokeHeadless]` | C10: the bundled Python runtime (`ue\packaging\`), the game target, BuildCookRun, the runtime next to `PoolToolUE.exe`, its check, the numba warm-up, and a smoke test (the packaged game plays autoplayed shots with the bundled server). Since wave E the smoke test renders offscreen from the main menu (holds `gpu` for it; `-SmokeHeadless`: wave D's `-nullrhi` run), photographs the menu and fails on an almost empty picture, on any LogPoolTool warning (but a short allow-list) or error, and on `DXGI_ERROR`. About 3.5 min with `-SkipAssets`; output `ue\PoolToolUE\Packaged\Windows\` (1.4 GB, ignored by git). |
+| `python ue\packaging\check_packaged.py [--types ...] [--shots n] [--launches n] [--keep]` | Wave E5: the packaged game from a copy outside the repository: an autoplayed game per game type (cold and second start), then repeated launches to count first-frame crashes. Holds `gpu`. |
+| `.venv\Scripts\python.exe ue\packaging\run_tool_checks.py --exe <PoolToolUE.exe>` | Wave E5: `viewer_check.py` and `export_check.py` with a packaged game (`--exe`). |
 | `ue\PoolToolCore\build_tests.cmd` | PoolToolCore's own tests (MSVC, no Unreal), with fixtures written by the venv's ptserver. |
 | `ue\tools\lock.ps1 status` / `clean` / `run -Pool gpu -- <cmd>` / `acquire` / `release` | The locks (section 3). |
 | `python ue\tools\make_protocol_samples.py` | Rewrites `ue\fixtures\protocol\` from a live ptserver (venv Python, `PYTHONPATH` = repo root). |
@@ -292,7 +304,13 @@ thread <ms>` and `[Perf] done` after the last. Inactive without `-PtPerf`. Run i
 taken during a window stalls a frame inside it) and read the lines from its log. D2's
 numbers in `plan/wave-d/D2.md` were taken at 888 x 500, before `screenshot.ps1` passed
 `-ForceRes` (section 10); at a real 1920 x 1080 the game ran at 67 to 71 fps at Epic and
-121 to 142 fps at High, GPU-bound (D-merge).
+121 to 142 fps at High, GPU-bound (D-merge). Wave E4 set two Epic values to High's in
+`Config/DefaultScalability.ini` (Lumen reflections at half resolution, 4 shadow rays for
+the rect lights: about 1.5 ms of GPU time back, no visible change; the file has the
+numbers) and `r.Lumen.AsyncCompute=0` in `DefaultEngine.ini` (a guard against wave D's
+first-frame GPU hang, 0.2 to 0.45 ms). A probe's absolute numbers drift by up to 2 ms with
+the GPU's temperature: compare settings in alternating runs (`-dpcvars=<cvar>=<value>`
+gives a run another value).
 
 ## 8. Shared files (owner: the integrator)
 
@@ -515,3 +533,17 @@ New areas: `Perf/` (D2, the probe above), `Audio/` (D3: `UPtAudioSubsystem`,
 - (D-merge) A `-windowed` game larger than the desktop's work area is shrunk, even with
   `-RenderOffscreen`: 1920 x 1080 came out 888 x 500 here. `screenshot.ps1` and
   `pt_unreal.OFFSCREEN_ARGS` pass `-ForceRes`.
+- (E4) The engine's WebSocket client (libwebsockets) sends `Origin: http://127.0.0.1`, as a
+  browser page on that address would; ptserver refuses browser origins unless the
+  handshake has `X-PtServer-Client` (`PtProtocol::ClientHeader`), which
+  `FPtWebSocketTransport` sends. A new client in C++ must send it too.
+- (E4) Two owners of the mouse cursor fight: C7's menu used to restore the cursor it saw
+  when it opened, which could be older than `APtPlayerController`'s cached state, so a
+  game after "back to the menu" opened in ball in hand with a hidden cursor. The
+  controller owns cursor and input mode; others call `InvalidateCursor()`, and
+  `ApplyCursor` also checks the cursor's actual visibility.
+- (E4) `FPtWebSocketLink::Connect` on a failed or disconnected link no longer reports
+  `Disconnected` before `Connecting`; a listener that gives up on `Disconnected` (C9) would
+  otherwise abandon the game it just started.
+- (E4) `place_cue_ball` and `call_shot` are answered with an ack and no state: whoever
+  keeps a copy of the state applies the ack to it (C9 does for both since wave E).
