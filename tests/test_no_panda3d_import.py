@@ -243,3 +243,25 @@ print("ok")
 def test_interface_applies_panda3d_settings_before_a_window_opens():
     """The settings once applied on ``import pooltool`` are applied by the interface"""
     assert _run(INTERFACE_SETTINGS).strip().endswith("ok")
+
+
+SCRIPT_SETTINGS_WIN = """
+import pooltool as pt
+from panda3d.core import ConfigVariableBool, ConfigVariableInt, loadPrcFileData
+
+loadPrcFileData("", "sync-video #t")
+loadPrcFileData("", "win-size 640 400")
+from pooltool.ani import animate  # noqa: F401  (pt.show imports it)
+
+win_size = ConfigVariableInt("win-size")
+assert ConfigVariableBool("sync-video").get_value() is True
+assert (win_size.get_word(0), win_size.get_word(1)) == (640, 400)
+# What the script did not set still comes from pooltool's settings.
+assert ConfigVariableBool("fullscreen").get_value() is False
+print("ok")
+"""
+
+
+def test_a_scripts_panda3d_settings_after_import_pooltool_win():
+    """E2.6: as upstream, settings a script loads after ``import pooltool`` are kept"""
+    assert _run(SCRIPT_SETTINGS_WIN).strip().endswith("ok")

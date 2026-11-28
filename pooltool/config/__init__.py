@@ -65,20 +65,33 @@ class SystemConfig:
         return int(self.window_width / self.aspect_ratio)
 
     def apply_settings(self) -> None:
-        """Apply Panda3D configuration settings at runtime."""
-        # Imported here so that `import pooltool` does not load Panda3D.
-        from panda3d.core import loadPrcFileData
+        """Apply Panda3D configuration settings at runtime.
 
-        loadPrcFileData(
-            "", f"show-frame-rate-meter {'#t' if self.show_frame_rate else '#f'}"
-        )
-        loadPrcFileData("", f"win-size {self.window_width} {self.window_height}")
-        loadPrcFileData("", "fullscreen #f")  # hard-coded, fullscreen broken
-        loadPrcFileData("", f"sync-video {'#t' if self.sync_video else '#f'}")
-        loadPrcFileData("", f"gl-check-errors {'#t' if self.gl_check_errors else '#f'}")
-        loadPrcFileData(
-            "", f"gl-version {self.gl_version_major} {self.gl_version_minor}"
-        )
+        A variable a script already set with ``loadPrcFileData`` keeps its value: these
+        settings used to be applied on ``import pooltool``, so a script's own settings
+        made after that import won. They are applied when the interface is first imported
+        now (``pooltool.ani.globals``), which is later, so they step aside instead.
+        """
+        # Imported here so that `import pooltool` does not load Panda3D.
+        from panda3d.core import ConfigPageManager, loadPrcFileData
+
+        manager = ConfigPageManager.get_global_ptr()
+        explicit = set()
+        for index in range(manager.get_num_explicit_pages()):
+            page = manager.get_explicit_page(index)
+            for declaration in range(page.get_num_declarations()):
+                explicit.add(page.get_variable_name(declaration))
+
+        def load(name: str, value: str) -> None:
+            if name not in explicit:
+                loadPrcFileData("", f"{name} {value}")
+
+        load("show-frame-rate-meter", "#t" if self.show_frame_rate else "#f")
+        load("win-size", f"{self.window_width} {self.window_height}")
+        load("fullscreen", "#f")  # hard-coded, fullscreen broken
+        load("sync-video", "#t" if self.sync_video else "#f")
+        load("gl-check-errors", "#t" if self.gl_check_errors else "#f")
+        load("gl-version", f"{self.gl_version_major} {self.gl_version_minor}")
 
 
 @attrs.define(kw_only=True)
