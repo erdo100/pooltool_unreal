@@ -4,8 +4,14 @@ from typing import Any
 
 from direct.showbase import ShowBaseGlobal
 
+from pooltool.config import settings
 from pooltool.error import ConfigError
 from pooltool.utils import classproperty
+
+# Panda3D reads these settings when the window opens. Every part of the interface
+# imports this module first, so they are applied here rather than on `import pooltool`,
+# which does not load Panda3D.
+settings.read().apply_panda_settings()
 
 
 def is_showbase_initialized() -> bool:

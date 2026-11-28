@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 import attrs
-from panda3d.core import loadPrcFileData
 
 from pooltool.config.paths import GENERAL_CONFIG
 from pooltool.game.datatypes import GameType
@@ -67,6 +66,9 @@ class SystemConfig:
 
     def apply_settings(self) -> None:
         """Apply Panda3D configuration settings at runtime."""
+        # Imported here so that `import pooltool` does not load Panda3D.
+        from panda3d.core import loadPrcFileData
+
         loadPrcFileData(
             "", f"show-frame-rate-meter {'#t' if self.show_frame_rate else '#f'}"
         )
@@ -395,5 +397,6 @@ class SettingsProxy(Settings):
 
 settings = SettingsProxy(GENERAL_CONFIG)
 
-# Apply Panda3D settings from the config
-settings.read().apply_panda_settings()
+# The Panda3D settings are applied by pooltool.ani.globals, which every part of the
+# interface imports before a window opens, so that `import pooltool` does not load
+# Panda3D.

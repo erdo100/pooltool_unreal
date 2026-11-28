@@ -4,8 +4,8 @@ from typing import Protocol
 
 from attrs import define, field
 
-from pooltool.ani.constants import model_dir
 from pooltool.error import ConfigError
+from pooltool.resources import model_dir
 from pooltool.utils import panda_path, strenum
 
 
