@@ -92,7 +92,7 @@ float FPtAudioSchedule::BallSpeed(const FPtTrajectory& Trajectory, int32 BallInd
 	return static_cast<float>(BallVelocity(Trajectory, BallIndex, From, To).Size());
 }
 
-FPtAudioSchedule FPtAudioSchedule::Build(const FPtShotData& Shot)
+FPtAudioSchedule FPtAudioSchedule::Build(const FPtShotData& Shot, const FPtAudioThinning& Thinning)
 {
 	FPtAudioSchedule Schedule;
 	if (!Shot.IsValid())
@@ -129,6 +129,7 @@ FPtAudioSchedule FPtAudioSchedule::Build(const FPtShotData& Shot)
 		if (Type == TEXT("stick_ball"))
 		{
 			const float Speed = BallVelocity(Trajectory, First, Event.Time, Event.Time + PostTo).Size();
+			++Schedule.Unthinned;
 			Add(Event.Time, EPtSoundKind::CueStrike, FirstLocation, VolumeFromSpeed(Speed, 6.0f, 0.3f), Speed, EventIndex);
 		}
 		else if (Type == TEXT("ball_ball"))
@@ -140,29 +141,96 @@ FPtAudioSchedule FPtAudioSchedule::Build(const FPtShotData& Shot)
 			}
 			const FVector Relative = PreVelocity(Trajectory, First, Event.Time) - PreVelocity(Trajectory, Second, Event.Time);
 			const float Speed = Relative.Size();
+			++Schedule.Unthinned;
+			if (Speed < Thinning.MinBallBallSpeed)
+			{
+				continue; // balls of a rack resting against each other: no click
+			}
 			const FVector Middle = 0.5 * (FirstLocation + Trajectory.Sample(Second, Event.Time).Location);
 			Add(Event.Time, EPtSoundKind::BallBall, Middle, VolumeFromSpeed(Speed, 3.0f, 0.15f), Speed, EventIndex);
 		}
 		else if (Type == TEXT("ball_linear_cushion") || Type == TEXT("ball_circular_cushion"))
 		{
 			const float Speed = PreVelocity(Trajectory, First, Event.Time).Size();
+			++Schedule.Unthinned;
+			if (Speed < Thinning.MinCushionSpeed)
+			{
+				continue;
+			}
 			Add(Event.Time, EPtSoundKind::Cushion, FirstLocation, VolumeFromSpeed(Speed, 3.0f, 0.1f), Speed, EventIndex);
 		}
 		else if (Type == TEXT("ball_pocket"))
 		{
 			const float Speed = PreVelocity(Trajectory, First, Event.Time).Size();
 			const float Volume = VolumeFromSpeed(Speed, 2.5f, 0.35f);
+			Schedule.Unthinned += 2;
 			Add(Event.Time, EPtSoundKind::PocketDrop, FirstLocation, Volume, Speed, EventIndex);
 			Add(Event.Time + PtAudio::PocketFallSeconds, EPtSoundKind::PocketBottom, FirstLocation, 0.7f * Volume, Speed, EventIndex);
 		}
 		else if (Type == TEXT("ball_table"))
 		{
 			const float Speed = PreVelocity(Trajectory, First, Event.Time).Size();
+			++Schedule.Unthinned;
 			Add(Event.Time, EPtSoundKind::ClothLand, FirstLocation, 0.8f * VolumeFromSpeed(Speed, 2.0f, 0.0f), Speed, EventIndex);
 		}
 	}
 	Schedule.Cues.StableSort([](const FPtSoundCue& A, const FPtSoundCue& B) { return A.Time < B.Time; });
+	Thin(Schedule.Cues, Thinning);
 	return Schedule;
+}
+
+void FPtAudioSchedule::Thin(TArray<FPtSoundCue>& Cues, const FPtAudioThinning& Thinning)
+{
+	// Merge: a cue of the same kind within MergeSeconds of the last one kept becomes part of it.
+	if (Thinning.MergeSeconds > 0.0)
+	{
+		TArray<FPtSoundCue> Merged;
+		Merged.Reserve(Cues.Num());
+		TMap<EPtSoundKind, int32> LastOfKind;
+		for (const FPtSoundCue& Cue : Cues)
+		{
+			const int32* Last = LastOfKind.Find(Cue.Kind);
+			if (Last != nullptr && Cue.Time - Merged[*Last].Time <= Thinning.MergeSeconds)
+			{
+				FPtSoundCue& Kept = Merged[*Last];
+				if (Cue.Volume > Kept.Volume)
+				{
+					Kept.Volume = Cue.Volume;
+					Kept.Location = Cue.Location;
+					Kept.Speed = Cue.Speed;
+				}
+				continue;
+			}
+			LastOfKind.Add(Cue.Kind, Merged.Add(Cue));
+		}
+		Cues = MoveTemp(Merged);
+	}
+	// Limit: at most MaxPerWindow ball and cushion clicks start within any WindowSeconds.
+	if (Thinning.MaxPerWindow > 0 && Thinning.WindowSeconds > 0.0)
+	{
+		TArray<FPtSoundCue> Limited;
+		Limited.Reserve(Cues.Num());
+		TArray<double> Started; // times of the clicks kept, in order
+		int32 First = 0;
+		for (const FPtSoundCue& Cue : Cues)
+		{
+			const bool bClick = Cue.Kind == EPtSoundKind::BallBall || Cue.Kind == EPtSoundKind::Cushion;
+			if (bClick)
+			{
+				while (First < Started.Num() && Started[First] <= Cue.Time - Thinning.WindowSeconds)
+				{
+					++First;
+				}
+				if (Started.Num() - First >= Thinning.MaxPerWindow)
+				{
+					continue;
+				}
+				Started.Add(Cue.Time);
+			}
+			Limited.Add(Cue);
+		}
+		Cues = MoveTemp(Limited);
+	}
 }
 
 FPtAudioSchedule::EAdvance FPtAudioSchedule::Advance(

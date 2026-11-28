@@ -75,11 +75,45 @@ struct FPtAudioCursor
 	void Reset() { Time = -1e-9; }
 };
 
+/**
+ * Wave E: what keeps a break from becoming a flood of clicks (a nine-ball break had 532 cues
+ * within tenths of a second, most of them balls of the rack touching at a few mm/s). Applied
+ * by Build in this order: impacts below a speed are dropped, cues of one kind a few ms apart
+ * are merged into the loudest of them, and ball and cushion clicks are limited per window of
+ * time (in time order; the strike, pocket and landing sounds are rare and always kept).
+ */
+struct POOLTOOLUE_API FPtAudioThinning
+{
+	/** Relative speed (m/s) below which two balls make no sound. */
+	float MinBallBallSpeed = 0.1f;
+	/** Ball speed (m/s) below which a cushion makes no sound. */
+	float MinCushionSpeed = 0.1f;
+	/** Cues of one kind closer than this (s) are one sound, as loud as the loudest. */
+	double MergeSeconds = 0.010;
+	/** At most MaxPerWindow ball and cushion clicks start within any WindowSeconds; 0: no limit. */
+	double WindowSeconds = 0.05;
+	int32 MaxPerWindow = 6;
+
+	/** Every event its sound (for the tests that check one cue per event). */
+	static FPtAudioThinning None()
+	{
+		FPtAudioThinning Thinning;
+		Thinning.MinBallBallSpeed = 0.0f;
+		Thinning.MinCushionSpeed = 0.0f;
+		Thinning.MergeSeconds = 0.0;
+		Thinning.MaxPerWindow = 0;
+		return Thinning;
+	}
+};
+
 class POOLTOOLUE_API FPtAudioSchedule
 {
 public:
-	/** Every sound of the shot, sorted by time; empty without a trajectory. */
-	static FPtAudioSchedule Build(const FPtShotData& Shot);
+	/** The sounds of the shot, sorted by time, thinned as given; empty without a trajectory. */
+	static FPtAudioSchedule Build(const FPtShotData& Shot, const FPtAudioThinning& Thinning = FPtAudioThinning());
+
+	/** How many cues the events gave before the thinning (for the log). */
+	int32 GetUnthinnedCount() const { return Unthinned; }
 
 	const TArray<FPtSoundCue>& GetCues() const { return Cues; }
 	bool IsEmpty() const { return Cues.Num() == 0; }
@@ -122,6 +156,9 @@ public:
 	static float BallSpeed(const FPtTrajectory& Trajectory, int32 BallIndex, double From, double To);
 
 private:
+	static void Thin(TArray<FPtSoundCue>& Cues, const FPtAudioThinning& Thinning);
+
 	TArray<FPtSoundCue> Cues;
 	TSharedPtr<const FPtTrajectory> Trajectory;
+	int32 Unthinned = 0;
 };

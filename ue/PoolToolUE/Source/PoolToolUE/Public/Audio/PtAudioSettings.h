@@ -24,6 +24,13 @@ namespace PtAudio
 	/** Clamped to 0..1. */
 	POOLTOOLUE_API void SetMasterVolume(float Volume, bool bSave = true);
 
+	/**
+	 * Tests (wave E): forget the values read so far and read them again on the next call,
+	 * from the file IniPath on disk instead of GameUserSettings.ini (empty: that again); the
+	 * setters then save to it. The section and keys are the game's.
+	 */
+	POOLTOOLUE_API void ReloadForTests(const FString& IniPath);
+
 	/** What a sound of this schedule volume gets: 0 when off, else Volume times the master volume. */
 	POOLTOOLUE_API float EffectiveVolume(float Volume);
 }

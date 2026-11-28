@@ -15,35 +15,76 @@ namespace
 		float MasterVolume = PtAudio::DefaultMasterVolume;
 	};
 
+	/** A test's own ini file instead of GameUserSettings.ini (ReloadForTests); empty in the game. */
+	FString& TestIni()
+	{
+		static FString File;
+		return File;
+	}
+
+	const TCHAR* EnabledKey = TEXT("SoundEnabled");
+	const TCHAR* VolumeKey = TEXT("MasterVolume");
+
+	FState& Instance()
+	{
+		static FState Value;
+		return Value;
+	}
+
+	/** Read both values from the game's ini through GConfig, or from the test's file on disk. */
+	void Load(FState& Out)
+	{
+		bool bEnabled = true;
+		float Volume = PtAudio::DefaultMasterVolume;
+		bool bHasEnabled = false;
+		bool bHasVolume = false;
+		if (!TestIni().IsEmpty())
+		{
+			FConfigFile File;
+			File.Read(TestIni());
+			bHasEnabled = File.GetBool(Section, EnabledKey, bEnabled);
+			bHasVolume = File.GetFloat(Section, VolumeKey, Volume);
+		}
+		else if (GConfig != nullptr)
+		{
+			bHasEnabled = GConfig->GetBool(Section, EnabledKey, bEnabled, GGameUserSettingsIni);
+			bHasVolume = GConfig->GetFloat(Section, VolumeKey, Volume, GGameUserSettingsIni);
+		}
+		if (bHasEnabled)
+		{
+			Out.bEnabled = bEnabled;
+		}
+		if (bHasVolume)
+		{
+			Out.MasterVolume = FMath::Clamp(Volume, 0.0f, 1.0f);
+		}
+	}
+
 	FState& State()
 	{
-		static FState Instance;
+		FState& Instance = ::Instance();
 		if (!Instance.bLoaded)
 		{
 			Instance.bLoaded = true;
-			if (GConfig != nullptr)
-			{
-				bool bEnabled = true;
-				float Volume = PtAudio::DefaultMasterVolume;
-				if (GConfig->GetBool(Section, TEXT("SoundEnabled"), bEnabled, GGameUserSettingsIni))
-				{
-					Instance.bEnabled = bEnabled;
-				}
-				if (GConfig->GetFloat(Section, TEXT("MasterVolume"), Volume, GGameUserSettingsIni))
-				{
-					Instance.MasterVolume = FMath::Clamp(Volume, 0.0f, 1.0f);
-				}
-			}
+			Load(Instance);
 		}
 		return Instance;
 	}
 
 	void Save()
 	{
-		if (GConfig != nullptr)
+		if (!TestIni().IsEmpty())
 		{
-			GConfig->SetBool(Section, TEXT("SoundEnabled"), State().bEnabled, GGameUserSettingsIni);
-			GConfig->SetFloat(Section, TEXT("MasterVolume"), State().MasterVolume, GGameUserSettingsIni);
+			FConfigFile File;
+			File.Read(TestIni());
+			File.SetBool(Section, EnabledKey, State().bEnabled);
+			File.SetFloat(Section, VolumeKey, State().MasterVolume);
+			File.Write(TestIni());
+		}
+		else if (GConfig != nullptr)
+		{
+			GConfig->SetBool(Section, EnabledKey, State().bEnabled, GGameUserSettingsIni);
+			GConfig->SetFloat(Section, VolumeKey, State().MasterVolume, GGameUserSettingsIni);
 			GConfig->Flush(false, GGameUserSettingsIni);
 		}
 	}
@@ -77,6 +118,12 @@ namespace PtAudio
 		{
 			Save();
 		}
+	}
+
+	void ReloadForTests(const FString& IniPath)
+	{
+		TestIni() = IniPath;
+		Instance() = FState();
 	}
 
 	float EffectiveVolume(float Volume)

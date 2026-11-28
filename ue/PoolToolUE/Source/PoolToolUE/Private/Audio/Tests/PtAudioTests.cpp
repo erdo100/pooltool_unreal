@@ -16,6 +16,9 @@
 #include "Audio/PtAudioSettings.h"
 #include "Audio/PtAudioSubsystem.h"
 #include "Engine/World.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Misc/PackageName.h"
 #include "Mock/PtMockLink.h"
 #include "Sound/SoundWave.h"
@@ -98,7 +101,8 @@ bool FPtAudioScheduleTest::RunTest(const FString& Parameters)
 		{
 			continue;
 		}
-		const FPtAudioSchedule Schedule = FPtAudioSchedule::Build(Shot);
+		// One cue per event here; the thinning has its own test (Audio.Flood).
+		const FPtAudioSchedule Schedule = FPtAudioSchedule::Build(Shot, FPtAudioThinning::None());
 		const TArray<FPtSoundCue>& Cues = Schedule.GetCues();
 
 		TMap<EPtSoundKind, int32> Counts;
@@ -126,7 +130,7 @@ bool FPtAudioScheduleTest::RunTest(const FString& Parameters)
 		TestEqual(Name + TEXT(" no other kind"), Counts.Num(), Expected.Num());
 
 		// The same shot always sounds the same.
-		const FPtAudioSchedule Again = FPtAudioSchedule::Build(Shot);
+		const FPtAudioSchedule Again = FPtAudioSchedule::Build(Shot, FPtAudioThinning::None());
 		bool bSame = Again.GetCues().Num() == Cues.Num();
 		for (int32 Index = 0; bSame && Index < Cues.Num(); ++Index)
 		{
@@ -416,6 +420,152 @@ bool FPtAudioSettingsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("off"), PtAudio::IsEnabled());
 	TestEqual(TEXT("off: no volume at all"), PtAudio::EffectiveVolume(1.0f), 0.0f);
 	TestTrue(TEXT("default volume is sensible"), PtAudio::DefaultMasterVolume > 0.0f && PtAudio::DefaultMasterVolume <= 1.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPtAudioSettingsPersistTest, "PoolToolUE.Audio.SettingsPersist", PtTestFlags)
+
+bool FPtAudioSettingsPersistTest::RunTest(const FString& Parameters)
+{
+	// Wave E (E3.12): what the settings page saves comes back after a restart, through the
+	// same section and keys on both sides; a file of the test's own stands for the game's ini.
+	const bool bWasEnabled = PtAudio::IsEnabled();
+	const float WasVolume = PtAudio::GetMasterVolume();
+	const FString Ini = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation/PtAudioTest.ini"));
+	IFileManager::Get().Delete(*Ini, false, true, true);
+	PtAudio::ReloadForTests(Ini);
+	TestTrue(TEXT("no file: sound on"), PtAudio::IsEnabled());
+	TestEqual(TEXT("no file: the default volume"), PtAudio::GetMasterVolume(), PtAudio::DefaultMasterVolume);
+
+	PtAudio::SetEnabled(false, true);
+	PtAudio::SetMasterVolume(0.3f, true);
+	FString Written;
+	TestTrue(TEXT("saved to the file"), FFileHelper::LoadFileToString(Written, *Ini));
+	TestTrue(TEXT("in its section: ") + Written, Written.Contains(TEXT("[PoolToolAudio]")));
+
+	PtAudio::ReloadForTests(Ini); // a restart: read from the disk
+	TestFalse(TEXT("after a restart: sound off"), PtAudio::IsEnabled());
+	TestNearlyEqual(TEXT("after a restart: volume 0.3"), PtAudio::GetMasterVolume(), 0.3f, 1e-4f);
+
+	IFileManager::Get().Delete(*Ini, false, true, true);
+	PtAudio::ReloadForTests(Ini);
+	TestTrue(TEXT("file gone: sound on"), PtAudio::IsEnabled());
+	TestEqual(TEXT("file gone: the default volume"), PtAudio::GetMasterVolume(), PtAudio::DefaultMasterVolume);
+
+	PtAudio::ReloadForTests(FString());
+	IFileManager::Get().Delete(*Ini, false, true, true);
+	PtAudio::SetEnabled(bWasEnabled, false);
+	PtAudio::SetMasterVolume(WasVolume, false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPtAudioFloodTest, "PoolToolUE.Audio.Flood", PtTestFlags)
+
+bool FPtAudioFloodTest::RunTest(const FString& Parameters)
+{
+	// Wave E: a break scheduled 532 sounds within tenths of a second (balls of the rack touching
+	// at a few mm/s, the same contact reported again and again). pool_pot gets such events added:
+	// silent contacts, a burst of copies of the real click, a run of cushion contacts.
+	FPtShotData Shot;
+	FString Error;
+	if (!TestTrue(TEXT("pool_pot ") + Error, FPtMockLink::LoadFixtureShot(TEXT("pool_pot"), Shot, Error)))
+	{
+		return false;
+	}
+	const FPtEvent* Click = Shot.Header.Events.FindByPredicate([](const FPtEvent& Event) { return Event.Type == TEXT("ball_ball"); });
+	const FPtEvent* Drop = Shot.Header.Events.FindByPredicate([](const FPtEvent& Event) { return Event.Type == TEXT("ball_pocket"); });
+	if (!TestNotNull(TEXT("a click"), Click) || !TestNotNull(TEXT("a pocket drop"), Drop))
+	{
+		return false;
+	}
+	const FPtEvent RealClick = *Click;
+	const double ClickTime = RealClick.Time;
+	const double DropTime = Drop->Time;
+	const double End = Shot.Trajectory->GetEndTime();
+	const FPtAudioSchedule Plain = FPtAudioSchedule::Build(Shot);
+	TestEqual(TEXT("pool_pot keeps its four sounds"), Plain.GetCues().Num(), 4);
+
+	FPtShotData Flood = Shot;
+	TArray<FPtEvent>& Events = Flood.Header.Events;
+	// 300 contacts of balls at rest (after the end of the shot: both still).
+	for (int32 Index = 0; Index < 300; ++Index)
+	{
+		FPtEvent Resting = RealClick;
+		Resting.Time = End + 0.1 + Index * 1e-4;
+		Events.Add(Resting);
+	}
+	// 20 copies of the real click within 8 ms.
+	for (int32 Index = 1; Index <= 20; ++Index)
+	{
+		FPtEvent Copy = RealClick;
+		Copy.Time = ClickTime + Index * 0.0004;
+		Events.Add(Copy);
+	}
+	// The potted ball rolling along a cushion: a contact every 6 ms between the click and the drop.
+	FPtEvent Cushion;
+	Cushion.Type = TEXT("ball_linear_cushion");
+	FPtEventAgent Agent;
+	Agent.Type = TEXT("ball");
+	Agent.Id = TEXT("1");
+	Cushion.Agents.Add(Agent);
+	int32 Rolls = 0;
+	for (double Time = ClickTime + 0.02; Time < DropTime - 0.02; Time += 0.006)
+	{
+		Cushion.Time = Time;
+		Events.Add(Cushion);
+		++Rolls;
+	}
+	Events.StableSort([](const FPtEvent& A, const FPtEvent& B) { return A.Time < B.Time; });
+
+	const FPtAudioSchedule All = FPtAudioSchedule::Build(Flood, FPtAudioThinning::None());
+	const FPtAudioSchedule Thinned = FPtAudioSchedule::Build(Flood);
+	TestEqual(TEXT("every event a sound without thinning"), All.GetCues().Num(), 4 + 300 + 20 + Rolls);
+	TestEqual(TEXT("the count before thinning is logged"), Thinned.GetUnthinnedCount(), 4 + 300 + 20 + Rolls);
+	AddInfo(FString::Printf(TEXT("flood: %d sounds without thinning, %d with"), All.GetCues().Num(), Thinned.GetCues().Num()));
+
+	const FPtAudioThinning Rules;
+	TArray<double> Clicks;
+	int32 BallBall = 0;
+	int32 Cushions = 0;
+	for (const FPtSoundCue& Cue : Thinned.GetCues())
+	{
+		if (Cue.Kind == EPtSoundKind::BallBall)
+		{
+			++BallBall;
+			TestTrue(TEXT("no click of balls at rest"), Cue.Speed >= Rules.MinBallBallSpeed);
+		}
+		if (Cue.Kind == EPtSoundKind::Cushion)
+		{
+			++Cushions;
+		}
+		if (Cue.Kind == EPtSoundKind::BallBall || Cue.Kind == EPtSoundKind::Cushion)
+		{
+			Clicks.Add(Cue.Time);
+		}
+	}
+	TestEqual(TEXT("the burst is one click"), BallBall, 1);
+	const FPtSoundCue* Kept = Thinned.GetCues().FindByPredicate([](const FPtSoundCue& Cue) { return Cue.Kind == EPtSoundKind::BallBall; });
+	const FPtSoundCue* Original = Plain.GetCues().FindByPredicate([](const FPtSoundCue& Cue) { return Cue.Kind == EPtSoundKind::BallBall; });
+	if (Kept != nullptr && Original != nullptr)
+	{
+		TestNearlyEqual(TEXT("at the first click's time"), Kept->Time, Original->Time, 1e-9);
+		TestTrue(TEXT("as loud as the loudest of the burst"), Kept->Volume >= Original->Volume);
+	}
+	TestTrue(FString::Printf(TEXT("the rolling contacts are thinned (%d of %d)"), Cushions, Rolls), Cushions > 0 && Cushions < Rolls);
+	for (int32 Index = 0; Index < Clicks.Num(); ++Index)
+	{
+		int32 InWindow = 0;
+		for (int32 Other = Index; Other < Clicks.Num() && Clicks[Other] < Clicks[Index] + Rules.WindowSeconds; ++Other)
+		{
+			++InWindow;
+		}
+		TestTrue(TEXT("at most MaxPerWindow clicks per window"), InWindow <= Rules.MaxPerWindow);
+	}
+	TestTrue(TEXT("strike and pocket sounds stay"),
+		Thinned.GetCues().FilterByPredicate([](const FPtSoundCue& Cue)
+		{
+			return Cue.Kind == EPtSoundKind::CueStrike || Cue.Kind == EPtSoundKind::PocketDrop || Cue.Kind == EPtSoundKind::PocketBottom;
+		}).Num() == 3);
 	return true;
 }
 

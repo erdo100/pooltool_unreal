@@ -68,7 +68,8 @@ void UPtAudioSubsystem::SetShot(const FPtShotData& Shot)
 	Cursor.Reset();
 	NumSounded = 0;
 	RollLevel = 0.0f;
-	UE_LOG(LogPoolTool, Log, TEXT("[Audio] shot with %d event(s): %d sound(s) scheduled"), Shot.Header.Events.Num(), Schedule.GetCues().Num());
+	UE_LOG(LogPoolTool, Log, TEXT("[Audio] shot with %d event(s): %d sound(s) scheduled (%d before thinning)"), Shot.Header.Events.Num(),
+		Schedule.GetCues().Num(), Schedule.GetUnthinnedCount());
 }
 
 void UPtAudioSubsystem::ClearShot()
