@@ -1,0 +1,4 @@
+# Output of make_runtime.py (the bundled Python runtime, about 400 MB).
+/runtime/
+/runtime.zip
+__pycache__/
