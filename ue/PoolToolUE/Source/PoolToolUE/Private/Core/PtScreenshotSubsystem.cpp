@@ -29,8 +29,11 @@ public:
 
 	virtual void Serialize(const TCHAR* Text, ELogVerbosity::Type /*Verbosity*/, const FName& /*Category*/) override
 	{
-		// The tool's own lines quote the wait text; they never count.
-		if (Text != nullptr && FCString::Strstr(Text, *Needle) != nullptr && FCString::Strstr(Text, TEXT("[Screenshot]")) == nullptr)
+		// The tool's own lines and the engine's echo of the command line (which may reach
+		// this device only now: the log redirector delivers buffered lines later) quote the
+		// wait text; they never count.
+		if (Text != nullptr && FCString::Strstr(Text, *Needle) != nullptr && FCString::Strstr(Text, TEXT("[Screenshot]")) == nullptr &&
+			FCString::Strstr(Text, TEXT("PtShotWaitLog")) == nullptr)
 		{
 			bSeen = true;
 			++SeenCount;
