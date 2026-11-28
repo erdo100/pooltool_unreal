@@ -62,20 +62,20 @@
 <main>
 
 <h1>pooltool on Unreal Engine: implementation plan (C++)</h1>
-<p class="meta">Saturday 28 November 2026 · <b>status updated Sat 18:15</b> · clone <code>pooltool_unreal</code>, branch <code>unreal</code> (upstream <code>ekiefl/pooltool</code> at <code>57aa82b8</code>, 21 Nov 2026) · forecasts are rough estimates</p>
+<p class="meta">Saturday 28 November 2026 · <b>status updated Sat 21:50</b> · clone <code>pooltool_unreal</code>, branch <code>unreal</code> (upstream <code>ekiefl/pooltool</code> at <code>57aa82b8</code>, 21 Nov 2026) · forecasts are rough estimates</p>
 
 <h2>Summary</h2>
 <p>Everything pooltool can do today moves to Unreal Engine: all five game types (eight-ball, nine-ball, three-cushion, snooker, sum to three), every setting, the shot viewer behind <code>pt.show()</code> and the image export for data sets. The Unreal side is written in C++. pooltool's physics and rules stay in Python and run as a separate local server that Unreal talks to over a WebSocket. Unreal's editor Python builds the assets and the level from scripts. The plan runs as many agents in parallel as the dependencies and this laptop allow. The widest wave has 14 agents.</p>
-<p>The plan assumed a start at 12:00. The install was done at 07:48 and wave A started at 07:18, so everything moved forward. The agents also work much faster than estimated, but they use two to five times the estimated tokens. Since 12:56 the game runs as a whole: every game type plays with the real Python server, and so do the viewer from Python, the frame export and a packaged game. Wave E reviewed, fixed and tested it; the tested and reviewed build has been ready since 18:15 instead of Sunday 11:00. The critical path now waits on you: the playtest.</p>
+<p>The plan assumed a start at 12:00. The install was done at 07:48 and wave A started at 07:18, so everything moved forward. The agents also work much faster than estimated, but they use two to five times the estimated tokens. Since 12:56 the game runs as a whole: every game type plays with the real Python server, and so do the viewer from Python, the frame export and a packaged game. Wave E reviewed, fixed and tested it; the tested and reviewed build has been ready since 18:15 instead of Sunday 11:00. You played it at 21:08 (nine-ball, then three-cushion; first impression “so-so”), and since 21:44 it is a public download: a <a href="https://github.com/erdo100/pooltool_unreal/releases/tag/ue-playtest-2026-11-28">GitHub pre-release</a>. The critical path waits on your notes: what felt “so-so” decides wave F.</p>
 <div class="tiles">
   <div class="tile"><div class="k">Waves A to E</div><div class="v">done, checked, on GitHub</div></div>
-  <div class="tile"><div class="k">Build with all game types, tested and reviewed</div><div class="v">ready Sat 28 Nov 18:15 (plan: Sun 11:00)</div></div>
-  <div class="tile"><div class="k">Next: your playtest</div><div class="v">the packaged game and <code>ue_port/PLAYTEST.md</code></div></div>
-  <div class="tile"><div class="k">Done after your playtest round, if you play now</div><div class="v">Sat 28 Nov ~23:00 (plan: Sun 15:30)</div></div>
+  <div class="tile"><div class="k">Playtest build</div><div class="v">played Sat 21:08; published Sat 21:44 as a pre-release (549 MB zip)</div></div>
+  <div class="tile"><div class="k">Next: your notes from the playtest</div><div class="v">what felt “so-so”: aim, cameras, look, ball in hand, sound</div></div>
+  <div class="tile"><div class="k">Wave F and acceptance</div><div class="v">about 3.5 hours after your notes (plan: Sun 15:30)</div></div>
   <div class="tile"><div class="k">Agent tokens so far / forecast in total</div><div class="v">13.7 M / ≈15.5 M (plan ≈5.9 M)</div></div>
 </div>
 
-<h2>Status at Sat 28 Nov, 18:15</h2>
+<h2>Status at Sat 28 Nov, 21:50</h2>
 <div class="scroll"><table>
   <tr><th>Step</th><th>Plan</th><th>Actual</th><th>Result</th><th class="n">Tokens plan</th><th class="n">Tokens actual</th></tr>
   <tr><td>G1 install</td><td>Sat 12:00–16:00</td><td>until 07:48</td><td>Visual Studio Community 2026 (18.12.1, MSVC 14.50.35740, Windows SDK 10.0.26100) and Unreal Engine 5.8.4, instead of VS 2022 and UE 5.7. The Epic launcher offered no engine until a free game had been installed (a known launcher fault, “found 0 entitled apps”). A probe project with its own Unreal class built in 79 s.</td><td class="n">—</td><td class="n">—</td></tr>
@@ -84,6 +84,8 @@
   <tr><td>C · parallel build</td><td>Sat 18:00–Sun 01:00</td><td>10:31–11:53</td><td>14 agents in their own worktrees. 13 packages done; packaging partial (bundled Python built and checked, the packaged run unfinished). Each package's headless tests pass in its worktree; first screenshots of the carom match table in its four presets, pool and snooker tables, HUD, menus, viewer and export.</td><td class="n">≈2.5 M</td><td class="n">5.13 M</td></tr>
   <tr><td>D · integration</td><td>Sun 01:00–06:00</td><td>11:56–15:17</td><td>D1 merged the 14 branches without a conflict, applied 54 wishes the packages had of each other and added an autoplay. Every game type plays with the real server, also <code>pt.show(..., backend="unreal")</code>, the frame export and a packaged game (1.4 GB). Then D2 physical light with a room and finer materials, D3 synthesised sounds in step with playback, D4 contact shadows and pocket baskets. 114 Unreal tests: 112 pass, 2 with known warnings. Checked by the main session: tests, and a three-cushion game with the real server at 1920 x 1080.</td><td class="n">≈0.65 M</td><td class="n">1.93 M</td></tr>
   <tr><td>E · hardening</td><td>Sun 06:00–11:00</td><td>15:20–17:55</td><td>Three reviews found 28 real defects, among them a cue ball that jumped back after ball in hand, a missing pointer after returning to the menu, and a local server any web page could reach. E4 fixed every important one with a test, thinned the sounds of a break from 216 to 14 and made Epic faster (alternated A/B: 50–52 → 56–57 fps on the nine-ball view). The packaged game played every game type from a copied folder; no first-frame GPU crash in about 45 launches. 123 Unreal tests: 121 pass, 2 with known warnings; 2,552 pytest tests pass. Build and playtest instructions in <code>ue_port/</code>. Checked by the main session: tests, ruff, and the packaged game started in a visible window. Summary in <code>plan/wave-e/SUMMARY.md</code>.</td><td class="n">≈0.85 M</td><td class="n">2.50 M</td></tr>
+  <tr><td>G3 · your playtest</td><td>Sun 11:00–12:30</td><td>21:08–21:15</td><td>Started for you at 21:08, server ready after 3.3 s. Nine-ball, 10 shots with 3 fouls (twice “no ball contacted”, once “lowest ball not hit first”), then one three-cushion shot. No warning or error in the game's log. Your first impression: “so-so”. What exactly is still open.</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr><td>Publishing</td><td>not planned</td><td>21:17–21:44</td><td>On your request a GitHub pre-release, <code>ue-playtest-2026-11-28</code> at <code>a1556a84</code>, with the packaged game as a 549 MB zip. Before that: the bundled Python packages had lost their licence files (now kept), <code>README.txt</code> and <code>LICENSE.txt</code> sit next to the exe, and the zip leaves out the game's <code>Saved</code> folder (log and settings with the player names) and the 370 MB of debug symbols. Scanned for user name, e-mail address and player names: none. Checked from the unpacked zip: warm-up script, one game of each type, three launches, no crash. On GitHub the zip's SHA-256 matches the local one.</td><td class="n">—</td><td class="n">main session</td></tr>
 </table></div>
 <h3>Measured so far</h3>
 <div class="scroll"><table>
@@ -106,6 +108,8 @@
   <tr><td>Golden trajectory samples through cloth, rail or floor</td><td class="n">0 of 21,924</td></tr>
   <tr><td>Game launches that crashed in the first frame right after a material change (GPU device hung)</td><td class="n">3 of 17, then 0 of 70; wave E 0 of ≈45</td></tr>
   <tr><td>Sounds scheduled for an eight-ball break, before / after thinning</td><td class="n">216 / 14</td></tr>
+  <tr><td>Release zip / unpacked (without debug symbols and <code>Saved</code>)</td><td class="n">549 MB / 1.05 GB</td></tr>
+  <tr><td>From the unpacked zip: <code>warm_numba_cache.cmd</code> / a game of 2 shots, cold / warm</td><td class="n">40 s / 89 s / 23–28 s</td></tr>
 </table></div>
 <h3>Changes against the plan</h3>
 <ul>
@@ -118,6 +122,7 @@
   <li><b>No downloads for packaging.</b> C10 assembles the bundled Python from the Python already on the machine.</li>
   <li><b>The main session writes the wave reports.</b> The workflow harness does not let subagents write report files, so each wave's <code>SUMMARY.md</code> comes from the agents' results and the main session's own checks.</li>
   <li><b>Wave E started at 15:20</b>, not 15:27 as the 15:30 status said; the agents' logs give the times.</li>
+  <li><b>A public download before wave F</b> (your request, 21:16). The code was public already; now the packaged game is too, as a GitHub pre-release with its licences and a README. <code>ue_port/BUILD.md</code> says how a build is zipped and checked for that.</li>
   <li><b>Commit memory, not RAM, limits parallel builds.</b> Builds slow down rather than fail; an agent that hits an out-of-memory error retries with fewer compile jobs. A larger page file would give headroom; that is your decision, and nothing was changed.</li>
 </ul>
 
@@ -282,12 +287,12 @@
   <span><span class="sw" style="background:#52514e"></span>Solid bar: done, or done so far</span>
   <span><span class="sw" style="background:#fff;border:1.5px solid #52514e"></span>Light bar with outline: forecast</span>
   <span><span class="sw" style="background:#bdbcb6;height:4px;vertical-align:2px"></span>Thin grey line below: the original plan</span>
-  <span><span class="sw" style="background:#1d1d1b;width:2px"></span>Now (Sat 18:15)</span>
+  <span><span class="sw" style="background:#1d1d1b;width:2px"></span>Now (Sat 21:50)</span>
   <span><span class="sw" style="background:var(--night);border:1px solid var(--line)"></span>Night</span>
   <span class="crit">Bold label = critical path</span>
 </div>
 <div class="scroll"><div class="gantt-wrap" id="gw"><svg id="gantt" role="img" aria-label="Gantt chart of all packages from Saturday 04:00 to Monday 00:00: original plan, actual times and forecast"></svg><div class="tip" id="tip"></div></div></div>
-<p class="note">Forecast assumptions: you play the tested build from 18:15 for about 90 minutes; wave F takes about three hours. If you play later, wave F and the acceptance move by the same amount. All actual times come from the agents' logs; the install's start is approximate.</p>
+<p class="note">Forecast assumptions: your notes from the playtest come about 30 minutes from now; wave F takes about three hours after them. If they come later, wave F and the acceptance move by the same amount. All actual times come from the agents' logs; the install's start is approximate.</p>
 
 <details>
   <summary>Table view of all packages</summary>
@@ -301,8 +306,9 @@
   <tr><td>until Sat 07:48</td><td>G1</td><td>Install Visual Studio and Unreal Engine with your Epic account. I cannot create accounts or accept licence terms for you.</td><td>yes, for everything Unreal</td><td>done: VS Community 2026 and UE 5.8.4</td></tr>
   <tr><td>Sat 08:55</td><td>G0</td><td>Look at the mockups of HUD, menus and viewer (PNG)</td><td>no</td><td>sent to you</td></tr>
   <tr><td>Sat 11:54–15:18</td><td>G2</td><td>Screenshots: the carom match table in each preset, pool and snooker tables, HUD, menus, viewer, export, then the assembled game in every game type and the polished look</td><td>no</td><td>sent to you four times</td></tr>
-  <tr><td>from Sat 18:15</td><td>G3</td><td>Playtest of the packaged game: every game type, with sound; notes on how aiming, stroke, ball in hand and cameras feel; optionally the viewer from a script and one frame export</td><td>yes, for wave F</td><td>ready for you</td></tr>
-  <tr><td>Sat ~23:00</td><td>G4</td><td>Acceptance</td><td>—</td><td>forecast</td></tr>
+  <tr><td>Sat 21:08–21:15</td><td>G3</td><td>Playtest of the packaged game: every game type, with sound; notes on how aiming, stroke, ball in hand and cameras feel; optionally the viewer from a script and one frame export</td><td>yes, for wave F</td><td>played nine-ball and three-cushion; “so-so”; <b>your notes on what to change are open</b></td></tr>
+  <tr><td>Sat 21:16</td><td>—</td><td>Publish the build on GitHub</td><td>no</td><td>done: pre-release <code>ue-playtest-2026-11-28</code></td></tr>
+  <tr><td>after wave F</td><td>G4</td><td>Acceptance</td><td>—</td><td>forecast</td></tr>
 </table></div>
 
 <h2>Max agents against one agent</h2>
@@ -331,7 +337,7 @@
   <tr><td>numba compiles on first use</td><td>first shot slow</td><td>warm-up at server start, writable cache folder in the package</td></tr>
   <tr><td>Rules are pooltool's</td><td>whatever pooltool's rulesets leave out stays missing</td><td>rulesets reused unchanged; gaps are listed in the E7 report</td></tr>
   <tr><td>Upstream pooltool keeps moving</td><td>decoupling patch needs rebasing</td><td>keep the patch small; it can be offered upstream</td></tr>
-  <tr><td>Token budget</td><td>runs stop at the limit</td><td>Measured: two to five times the estimate; 13.7 M after wave E, forecast ≈15.5 M in total instead of 5.9 M. Weekly limit at 24 % on Sat 18:15. The weekly limit is checked before every wave, and a new wave starts only if the limit is expected to stay at or below 80 % afterwards. Workflow runs can be resumed.</td></tr>
+  <tr><td>Token budget</td><td>runs stop at the limit</td><td>Measured: two to five times the estimate; 13.7 M after wave E, forecast ≈15.5 M in total instead of 5.9 M. Weekly limit at 25 % on Sat 21:40. The weekly limit is checked before every wave, and a new wave starts only if the limit is expected to stay at or below 80 % afterwards. Workflow runs can be resumed.</td></tr>
 </table></div>
 
 <h2>Not in this plan</h2>
@@ -371,7 +377,7 @@
 (function () {
   // Hours since Sat 28 Nov 04:00. p = original plan (its Sat 12:00 start is 8 here),
   // a = actual or forecast; st: done | run (done until NOW, forecast after) | fc (forecast).
-  var NOW = 14.25; // Sat 18:15
+  var NOW = 17.833; // Sat 21:50
   var rows = [
     {g: 'Start'},
     {id: 'G1', t: 'Install Visual Studio and Unreal Engine', k: 'you', p: [8, 12], a: [1, 3.8], st: 'done', crit: 1},
@@ -423,13 +429,15 @@
     {id: 'E7', t: 'Build and playtest instructions', k: 'int', m: 'Sonnet', p: [30, 31], a: [13.175, 13.281], st: 'done'},
     {id: 'CK3', t: 'Check of wave E by the main session', k: 'int', a: [13.909, 14.25], st: 'done', crit: 1},
     {g: 'Your playtest and wave F · 4 agents'},
-    {id: 'G3', t: 'Playtest', k: 'you', p: [31, 32.5], a: [14.25, 15.75], st: 'fc', crit: 1},
-    {id: 'F1', t: 'Feel of aim and stroke', k: 'ue', m: 'Opus', p: [32.5, 35.5], a: [15.75, 18.75], st: 'fc', crit: 1},
-    {id: 'F2', t: 'Cameras', k: 'ue', m: 'Sonnet', p: [32.5, 35.5], a: [15.75, 18.75], st: 'fc'},
-    {id: 'F3', t: 'Look', k: 'ue', m: 'Sonnet', p: [32.5, 35.5], a: [15.75, 18.75], st: 'fc'},
-    {id: 'F4', t: 'Ball in hand, call shot', k: 'ue', m: 'Sonnet', p: [32.5, 35.5], a: [15.75, 18.75], st: 'fc'},
-    {id: 'G4', t: 'Acceptance', k: 'you', p: [35.5, 36], a: [18.75, 19.25], st: 'fc'},
-    {id: 'BUF', t: 'Buffer, 30 % of the rest', k: 'buf', p: [35.5, 43.5], a: [19.25, 21], st: 'fc'}
+    {id: 'G3', t: 'Playtest', k: 'you', p: [31, 32.5], a: [17.133, 17.25], st: 'done', crit: 1},
+    {id: 'REL', t: 'Publish the build as a GitHub pre-release', k: 'int', a: [17.283, 17.733], st: 'done'},
+    {id: 'G3n', t: 'Your notes from the playtest', k: 'you', a: [17.833, 18.333], st: 'fc', crit: 1},
+    {id: 'F1', t: 'Feel of aim and stroke', k: 'ue', m: 'Opus', p: [32.5, 35.5], a: [18.333, 21.333], st: 'fc', crit: 1},
+    {id: 'F2', t: 'Cameras', k: 'ue', m: 'Sonnet', p: [32.5, 35.5], a: [18.333, 21.333], st: 'fc'},
+    {id: 'F3', t: 'Look', k: 'ue', m: 'Sonnet', p: [32.5, 35.5], a: [18.333, 21.333], st: 'fc'},
+    {id: 'F4', t: 'Ball in hand, call shot', k: 'ue', m: 'Sonnet', p: [32.5, 35.5], a: [18.333, 21.333], st: 'fc'},
+    {id: 'G4', t: 'Acceptance', k: 'you', p: [35.5, 36], a: [21.333, 21.833], st: 'fc'},
+    {id: 'BUF', t: 'Buffer, 30 % of the rest', k: 'buf', p: [35.5, 43.5], a: [21.833, 23], st: 'fc'}
   ];
   var col = {py: '#2a78d6', ue: '#eb6834', int: '#1baf7a', you: '#8a8984', buf: '#bdbcb6'};
   var who = {py: 'Python', ue: 'Unreal C++', int: 'Integration, review, tests', you: 'You', buf: 'Buffer'};
@@ -513,7 +521,7 @@
     tbl.appendChild(tr);
   });
   el('line', {x1: sx(NOW), x2: sx(NOW), y1: top - 6, y2: H - 2, stroke: '#1d1d1b', 'stroke-width': 1.5});
-  el('text', {x: sx(NOW) + 4, y: top - 30, 'font-size': 12, 'font-weight': 600, fill: '#1d1d1b'}, 'now 18:15');
+  el('text', {x: sx(NOW) + 4, y: top - 30, 'font-size': 12, 'font-weight': 600, fill: '#1d1d1b'}, 'now 21:50');
 })();
 </script>
 </body>
