@@ -159,3 +159,6 @@ errors.txt
 
 **/.claude/settings.local.json
 .claude/worktrees/
+
+# pooltool settings of this checkout (POOLTOOL_CONFIG_DIR, set by the venv)
+.pooltool_config/
