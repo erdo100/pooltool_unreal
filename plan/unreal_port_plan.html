@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pooltool on Unreal</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface: #fcfcfb;
+    --surface-2: #f3f2ef;
+    --line: #e4e3df;
+    --grid: #ecebe7;
+    --night: #efeee9;
+    --ink: #1d1d1b;
+    --ink-2: #52514e;
+    --ink-3: #6b6a66;
+    --s-py: #2a78d6;
+    --s-ue: #eb6834;
+    --s-int: #1baf7a;
+    --s-you: #8a8984;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--surface); color: var(--ink);
+    font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+  h2 { font-size: 14px; font-weight: 600; margin: 28px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+  h3 { font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
+  p { margin: 6px 0; }
+  .meta { color: var(--ink-2); }
+  code { font: 12px/1.4 ui-monospace, Consolas, monospace; background: var(--surface-2); padding: 0 3px; border-radius: 3px; }
+  ul { margin: 6px 0; padding-left: 20px; }
+  li { margin: 2px 0; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+  th { background: var(--surface-2); font-weight: 600; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin: 10px 0; }
+  .tile { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: #fff; }
+  .tile .k { color: var(--ink-2); }
+  .tile .v { font-size: 14px; font-weight: 600; }
+  .note { color: var(--ink-2); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0; color: var(--ink-2); }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 5px; }
+  .gantt-wrap { position: relative; }
+  .tip {
+    position: absolute; pointer-events: none; display: none; z-index: 5;
+    background: #fff; border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); color: var(--ink); max-width: 320px;
+  }
+  .tip b { font-weight: 600; }
+  details { margin: 8px 0; }
+  summary { cursor: pointer; color: var(--ink-2); }
+  .crit { font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>pooltool on Unreal Engine: implementation plan (C++)</h1>
+<p class="meta">Saturday 28 November 2026 · clone <code>pooltool_unreal</code>, branch <code>unreal</code> (upstream <code>ekiefl/pooltool</code> at <code>57aa82b8</code>, 21 Nov 2026) · all durations and token figures are rough estimates</p>
+
+<h2>Summary</h2>
+<p>Everything pooltool can do today moves to Unreal Engine: all five game types (eight-ball, nine-ball, three-cushion, snooker, sum to three), every setting, the shot viewer behind <code>pt.show()</code> and the image export for data sets. The Unreal side is written in C++. pooltool's physics and rules stay in Python and run as a separate local server that Unreal talks to over a WebSocket. Unreal's editor Python builds the assets and the level from scripts. The plan runs as many agents in parallel as the dependencies and this laptop allow. The widest wave has 14 agents.</p>
+<p>Starting at 12:00 today, a tested build with all game types would be ready on Sunday late morning. After a feedback round from your playtest it would be done on Sunday afternoon. The critical path depends on you twice: installing Visual Studio and Unreal (nothing in Unreal can start before that), and the playtest.</p>
+<div class="tiles">
+  <div class="tile"><div class="k">Build with all game types, tested and reviewed</div><div class="v">Sun 29 Nov, 11:00</div></div>
+  <div class="tile"><div class="k">Done after your playtest round</div><div class="v">Sun 29 Nov, 15:30</div></div>
+  <div class="tile"><div class="k">With 30 % buffer</div><div class="v">Sun 29 Nov, 23:30</div></div>
+  <div class="tile"><div class="k">Agents: peak together / runs in total</div><div class="v">14 / 38</div></div>
+  <div class="tile"><div class="k">Tokens (one agent alone: ≈3.5 M, Wed 08:00)</div><div class="v">≈5.9 M (5–7 M)</div></div>
+</div>
+
+<h2>Decisions this plan rests on</h2>
+<ul>
+  <li><b>Full pooltool scope</b> (your call, 28 Nov): every game type, setting and viewer that pooltool has today, not only three-cushion. Nothing beyond pooltool is added.</li>
+  <li><b>Unreal runtime in C++.</b> No Blueprints for logic: they are binary <code>.uasset</code> files that agents cannot write, review or merge as text.</li>
+  <li><b>Python where it carries weight:</b> pooltool physics, the five rulesets and the AI helpers (<code>ai.aim</code>, <code>ai.pot</code>) run in the server. Unreal's <b>editor Python</b> imports models and builds the level, so every asset can be rebuilt from a script.</li>
+  <li><b>Python is the referee.</b> Unreal sends a stroke and gets back the trajectories, the events and the result. Physics is never computed per frame; a shot is simulated once and then played back.</li>
+  <li><b>A separate server, not Python inside the game</b> (decided 28 Nov). Running pooltool in the game process through the third-party plugin UnrealPython was considered and rejected. The plugin bundles only Python 3.14, but pooltool requires &lt;3.14 and numba &lt;0.63. Its documentation says nothing about numpy or numba. It clashes with Unreal's editor Python, and a numba crash would take the whole game down. The server costs about 10 ms per shot for the transfer and nothing noticeable in play. In return, the game never stalls on Python and survives a server crash.</li>
+</ul>
+
+<h2>Starting point (measured today)</h2>
+<div class="scroll"><table>
+  <tr><th>What</th><th>Finding</th></tr>
+  <tr><td>What pooltool can do</td><td><b>Game</b> (<code>run-pooltool</code>): five game types from <code>GameType</code>, each with its ruleset (<code>eight_ball.py</code> 404 lines, <code>nine_ball.py</code> 223, <code>three_cushion.py</code> 153, <code>snooker/</code>, <code>sum_to_three.py</code>). <b>Settings</b>: graphics (room, floor, table, shadows, shader, lights, PBR, fps, HUD elements) and gameplay (game type, table, enforce rules, 3D physics, cue collision). <b>Shot viewer</b> <code>pt.show()</code>: one shot or a <code>MultiSystem</code>, next and previous shot, parallel mode with all shots at once, title, camera state. <b>Image export</b>: frame-by-frame offscreen rendering (<code>FrameStepper</code>) into zip, HDF5, npy, gzip or gif.</td></tr>
+  <tr><td>pooltool size</td><td>28,020 lines of Python under <code>pooltool/</code></td></tr>
+  <tr><td>Code that imports Panda3D</td><td>21 files, 6,829 lines (plus 4 test files, 721 lines): <code>ani/</code> with modes, HUD, menus, camera, playback and image interface, plus the three <code>render.py</code> files.</td></tr>
+  <tr><td>Physics, rules and helpers</td><td>Independent of Panda3D: the rulesets, <code>ai/</code>, the image formats (<code>ani/image/io.py</code>) and the pocket and off-table animation (<code>ani/off_table.py</code>, numpy and numba only). Four couplings make <code>import pooltool</code> load Panda3D: <code>config/__init__.py</code>, <code>utils/__init__.py</code>, <code>pooltool/__init__.py</code> (imports <code>ani.image</code>) and <code>ani.constants.model_dir</code> (used by <code>objects/ball/sets.py</code> and <code>objects/table/specs.py</code>).</td></tr>
+  <tr><td>Hand-over point</td><td><code>SystemRender.resample</code> → <code>BallHistory</code>: position and rotation of every ball at every time step, which is exactly what Unreal needs.</td></tr>
+  <tr><td>3D models</td><td>41 <code>.glb</code> files (glTF), 207 MB in <code>pooltool/models</code>. Tables: <code>seven_foot_showood</code> (pool), <code>snooker_generic</code>. Balls: <code>pooltool_pocket</code> (1–15 and cue), <code>generic_snooker</code>, <code>billiard</code> (red, white, yellow), plus the cue. <b>No carom table:</b> three-cushion and sum to three use <code>BILLIARD_WIP</code> / <code>SUMTOTHREE_WIP</code>, drawn as the scaled “null” plane.</td></tr>
+  <tr><td>numba</td><td>JIT functions are cached (<code>cache=const.use_numba_cache</code>); the first shot after an install compiles.</td></tr>
+  <tr><td>Machine</td><td>Intel i9-14900HX, 32 threads, 31.7 GB RAM, RTX 4070 Laptop GPU 8 GB; free space C: 623 GB, D: 321 GB</td></tr>
+  <tr><td>Toolchain</td><td>Unreal Engine not installed. Visual Studio: only <b>VS 2019 Build Tools</b> (16.11), which is too old. Python 3.13.7, Node 22, git 2.49; <code>uv</code> (pooltool's package manager) not installed.</td></tr>
+</table></div>
+
+<h2>Architecture</h2>
+<div class="scroll">
+<svg viewBox="0 0 1000 380" width="100%" style="min-width:760px" role="img" aria-label="Unreal game in C++ talks to a Python game server over a local WebSocket; editor Python scripts build the assets">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52514e"/></marker>
+  </defs>
+  <rect x="20" y="20" width="380" height="230" rx="8" fill="#fff" stroke="#eb6834" stroke-width="2"/>
+  <text x="36" y="46" font-size="13" font-weight="600" fill="#1d1d1b">Unreal Engine (C++)</text>
+  <g font-size="12" fill="#52514e">
+    <text x="36" y="74">• tables: carom (procedural), pool, snooker</text>
+    <text x="36" y="96">• input: aim φ, elevation θ, contact point a, b,</text>
+    <text x="48" y="114">stroke → V0; ball in hand; call shot</text>
+    <text x="36" y="136">• cameras, HUD, menus, settings, replay</text>
+    <text x="36" y="158">• trajectory player: positions + rotations</text>
+    <text x="36" y="180">• game mode · viewer mode · frame export</text>
+    <text x="36" y="202">• starts and restarts the server</text>
+    <text x="36" y="232" fill="#6b6a66">module PoolToolUE, automation tests headless</text>
+  </g>
+  <rect x="600" y="20" width="380" height="230" rx="8" fill="#fff" stroke="#2a78d6" stroke-width="2"/>
+  <text x="616" y="46" font-size="13" font-weight="600" fill="#1d1d1b">Game server (Python, pooltool)</text>
+  <g font-size="12" fill="#52514e">
+    <text x="616" y="74">• physics: pooltool simulate(), unchanged</text>
+    <text x="616" y="96">• rules: all five game types</text>
+    <text x="616" y="118">• game state, shot history (MultiSystem)</text>
+    <text x="616" y="140">• trajectories incl. pocket drops, events</text>
+    <text x="616" y="162">• table geometry for the carom table</text>
+    <text x="616" y="184">• pt.show() and image export for scripts</text>
+    <text x="616" y="232" fill="#6b6a66">package ptserver, pytest, no Panda3D</text>
+  </g>
+  <line x1="404" y1="100" x2="596" y2="100" stroke="#52514e" stroke-width="2" marker-end="url(#ah)"/>
+  <text x="500" y="90" font-size="12" fill="#1d1d1b" text-anchor="middle">shoot (V0, φ, θ, a, b)</text>
+  <line x1="596" y1="170" x2="404" y2="170" stroke="#52514e" stroke-width="2" marker-end="url(#ah)"/>
+  <text x="500" y="160" font-size="12" fill="#1d1d1b" text-anchor="middle">shot: trajectories, events, result</text>
+  <text x="500" y="200" font-size="12" fill="#6b6a66" text-anchor="middle">WebSocket on 127.0.0.1 only</text>
+  <text x="500" y="218" font-size="12" fill="#6b6a66" text-anchor="middle">JSON + binary frames</text>
+  <rect x="20" y="290" width="380" height="70" rx="8" fill="#fff" stroke="#6b6a66" stroke-width="1"/>
+  <text x="36" y="316" font-size="13" font-weight="600" fill="#1d1d1b">Unreal editor Python (build time only)</text>
+  <text x="36" y="340" font-size="12" fill="#52514e">imports the .glb models, builds the level, rebuilds every .uasset</text>
+  <line x1="210" y1="288" x2="210" y2="254" stroke="#52514e" stroke-width="2" marker-end="url(#ah)"/>
+  <rect x="600" y="290" width="380" height="70" rx="8" fill="#fff" stroke="#6b6a66" stroke-width="1"/>
+  <text x="616" y="316" font-size="13" font-weight="600" fill="#1d1d1b">Your Python script</text>
+  <text x="616" y="340" font-size="12" fill="#52514e">pt.show(system) or image export: starts Unreal</text>
+  <line x1="790" y1="288" x2="790" y2="254" stroke="#52514e" stroke-width="2" marker-end="url(#ah)"/>
+</svg>
+</div>
+<p class="note">Three ways in: <b>game mode</b>, where Unreal starts the server and is the master; <b>viewer mode</b>, where a Python script calls <code>pt.show()</code>, starts Unreal and sends it the shots; and <b>frame export</b>, where a script has Unreal render frames offscreen and writes them in pooltool's existing image formats.</p>
+<h3>Protocol v1 (local WebSocket: JSON for control, binary for trajectories and frames)</h3>
+<div class="scroll"><table>
+  <tr><th>Direction</th><th>Message</th><th>Content</th></tr>
+  <tr><td>Unreal → Python</td><td><code>hello</code></td><td>protocol version, mode (game, viewer, export)</td></tr>
+  <tr><td>Python → Unreal</td><td><code>welcome</code></td><td>protocol and pooltool version, table type and geometry, ball set, ball radius</td></tr>
+  <tr><td>Unreal → Python</td><td><code>new_game</code></td><td>game type, table, players, gameplay settings (enforce rules, 3D physics, cue collision)</td></tr>
+  <tr><td>Python → Unreal</td><td><code>state</code></td><td>ball positions, active player, scores, inning, ball in hand, legal targets, game over</td></tr>
+  <tr><td>Unreal → Python</td><td><code>place_cue_ball</code></td><td>position (ball in hand); answer: legal or not</td></tr>
+  <tr><td>Unreal → Python</td><td><code>call_shot</code></td><td>ball and pocket</td></tr>
+  <tr><td>Unreal → Python</td><td><code>shoot</code></td><td>V0, φ, θ, a, b, cue ball</td></tr>
+  <tr><td>Python → Unreal</td><td><code>shot</code></td><td>JSON header: time step, events with time, result (point or pot, fouls, next player, game over). Then one binary frame with every ball's samples (t, x, y, z, rotation) as float32, including pocket drops and balls leaving the table</td></tr>
+  <tr><td>Python → Unreal</td><td><code>show</code></td><td>viewer mode: one or more shots, title, camera state</td></tr>
+  <tr><td>Python → Unreal</td><td><code>render_frames</code></td><td>frame export: shot, size, frame rate, camera, grey or colour</td></tr>
+  <tr><td>Unreal → Python</td><td><code>frames</code></td><td>binary frames with the rendered images</td></tr>
+  <tr><td>Unreal → Python</td><td><code>replay</code></td><td>number of an earlier shot</td></tr>
+  <tr><td>both</td><td><code>error</code></td><td>code and message</td></tr>
+</table></div>
+<p class="note">Size: a 10-second shot at 120 samples per second with three balls has 10 × 120 × 3 × 7 values = 25,200 numbers; a pool break with 16 balls has about five times as many. As JSON the three-ball shot is 506 KiB; Python needs 7.0 ms to write it and 4.4 ms to read it (measured), and Unreal's JSON reader is likely slower. As float32 it is about 100 KB and is read with a single copy. Units and axes: pooltool uses metres in a right-handed system, Unreal uses centimetres in a left-handed system. One conversion module does this, and golden tests compare Unreal's positions against pooltool's.</p>
+<h3>What the link must get right for smooth play</h3>
+<div class="scroll"><table>
+  <tr><th>Point</th><th>Why</th><th>Package</th></tr>
+  <tr><td>Trajectories as a binary frame, not JSON</td><td>about 1 ms instead of tens of ms per shot on the Unreal side, more so for a 16-ball break</td><td>A3 (format), A2 (send), C1 (read)</td></tr>
+  <tr><td>Server listens on <code>127.0.0.1</code> only</td><td>no Windows Firewall prompt, nothing reachable from the network</td><td>A2, C1</td></tr>
+  <tr><td>One thread for numpy's math libraries (BLAS)</td><td>The server stays small and leaves the CPU to Unreal. Elsewhere on this machine, one BLAS thread cut a compute process from 1.7 to 0.2 GB with bit-identical results.</td><td>A2</td></tr>
+  <tr><td>numba warm-up at server start, cache in a writable folder</td><td>The first shot is not slow. The warm-up runs while Unreal loads.</td><td>A2, A3 (measures), C10 (cache folder in the package)</td></tr>
+  <tr><td>Restart after a server crash</td><td>Unreal notices the lost connection, restarts the server and sends the game state again.</td><td>C1, A6</td></tr>
+</table></div>
+
+<h2>What moves where</h2>
+<div class="scroll"><table>
+  <tr><th>pooltool (Panda3D)</th><th class="n">Lines</th><th>Unreal (C++) or server</th><th>Package</th></tr>
+  <tr><td><code>modes/aim.py</code>, <code>stroke.py</code>, <code>view.py</code></td><td class="n">297 + 121 + 255</td><td>Enhanced Input, aim and stroke component, free camera</td><td>C8, C5</td></tr>
+  <tr><td><code>modes/shot.py</code>, <code>calculate.py</code>, <code>ani/playback.py</code></td><td class="n">334 + 95 + 257</td><td>link to the server, trajectory player with pause, speed and rewind</td><td>C1, C2</td></tr>
+  <tr><td><code>modes/ball_in_hand.py</code></td><td class="n">354</td><td>placing the cue ball, legality from the server</td><td>C11</td></tr>
+  <tr><td><code>modes/call_shot.py</code>, <code>pick_ball.py</code></td><td class="n">301 + 124</td><td>choosing ball and pocket, choosing the cue ball</td><td>C12</td></tr>
+  <tr><td><code>modes/cam_save.py</code>, <code>cam_load.py</code>, <code>ani/camera/</code></td><td class="n">86 + 84 + 274</td><td>camera manager with saved slots</td><td>C5</td></tr>
+  <tr><td><code>modes/game_over.py</code>, <code>menu.py</code>, <code>purgatory.py</code></td><td class="n">67 + 79 + 84</td><td>game-flow state machine for all game types, pause when the window loses focus</td><td>C9</td></tr>
+  <tr><td><code>ani/hud.py</code> (English, Jack, Power, PlayerStats, Help, LogWindow, BallInHand, Logo)</td><td class="n">734</td><td>UMG widgets built in C++</td><td>C6</td></tr>
+  <tr><td><code>ani/menu/</code> (main menu, game setup, settings) and <code>config/</code></td><td class="n">1,406 + 399</td><td>UMG menus built in C++; graphics settings mapped to Unreal's quality levels</td><td>C7</td></tr>
+  <tr><td><code>ani/collision.py</code> (CueAvoid)</td><td class="n">212</td><td>cue actor with clearance against cushions and balls, switchable</td><td>C4</td></tr>
+  <tr><td><code>ani/environment.py</code>, <code>objects/*/render.py</code></td><td class="n">326 + 1,042</td><td>three tables, all ball sets, cue, room and light, materials</td><td>C3, D2</td></tr>
+  <tr><td><code>ani/off_table.py</code> (no Panda3D)</td><td class="n">217</td><td>runs in the server; its pocket-drop tails go into the trajectories</td><td>A3, D4</td></tr>
+  <tr><td><code>interact.py</code>, <code>ShotViewer</code> in <code>ani/animate.py</code></td><td class="n">—</td><td><code>pt.show()</code> starts Unreal in viewer mode; shot list, parallel mode</td><td>A7, C13</td></tr>
+  <tr><td><code>FrameStepper</code>, <code>ani/image/interface.py</code></td><td class="n">113</td><td>offscreen frames from Unreal; <code>ani/image/io.py</code> (no Panda3D) writes the files</td><td>A8, C14</td></tr>
+  <tr><td><code>ruleset/</code> (five game types), <code>ai/</code>, physics</td><td class="n">no Panda3D</td><td>stay in Python</td><td>A2</td></tr>
+</table></div>
+
+<h2>Agent plan</h2>
+<div class="scroll"><table>
+  <tr><th>Wave</th><th>Window</th><th class="n">Agents</th><th>Packages</th><th class="n">Agent hours</th><th class="n">Tokens</th></tr>
+  <tr><td>A · Python and preparation</td><td>Sat 12:00–18:00</td><td class="n">8</td><td>A1 decouple Panda3D, A2 game server for all five game types, A3 shot export and golden fixtures, A4 C++ drafts, A5 carom table geometry and mockups, A6 session and shot history, A7 <code>pt.show()</code> for Unreal, A8 image export in Python</td><td class="n">21</td><td class="n">≈1.2 M</td></tr>
+  <tr><td>B · Unreal skeleton</td><td>Sat 16:00–18:00</td><td class="n">1</td><td>B1 project, command-line build, first editor start, headless test runner, build lock, shared shader cache, file ownership per package</td><td class="n">2</td><td class="n">≈0.15 M</td></tr>
+  <tr><td>C · parallel build</td><td>Sat 18:00–Sun 01:00</td><td class="n">14</td><td>C1 link, C2 trajectory player, C3 tables and balls, C4 cue, C5 cameras, C6 HUD, C7 menus and settings, C8 input and stroke, C9 game flow, C10 packaging, C11 ball in hand, C12 call shot and pick ball, C13 viewer mode, C14 frame export</td><td class="n">56</td><td class="n">≈2.5 M</td></tr>
+  <tr><td>D · integration</td><td>Sun 01:00–06:00</td><td class="n">4</td><td>D1 merge and wire everything, D2 look and performance, D3 sounds from shot events, D4 pocket drops and 3D physics on screen</td><td class="n">13</td><td class="n">≈0.65 M</td></tr>
+  <tr><td>E · hardening</td><td>Sun 06:00–11:00</td><td class="n">7</td><td>E1–E3 reviews (three lenses), E4 fixes, E5 packaged build end to end (one game per game type, the viewer, a frame export), E6 final test run, E7 report and build instructions</td><td class="n">11</td><td class="n">≈0.85 M</td></tr>
+  <tr><td>F · feedback round</td><td>Sun 12:30–15:30</td><td class="n">4</td><td>F1 feel of aim and stroke, F2 cameras, F3 look, F4 ball in hand and call shot</td><td class="n">12</td><td class="n">≈0.6 M</td></tr>
+  <tr><th>Total</th><th></th><th class="n">38</th><th>peak 14 together (wave C)</th><th class="n">115</th><th class="n">≈5.9 M</th></tr>
+</table></div>
+<p class="note">Tokens follow the usual rule of thumb: 80,000 per agent run plus 25,000 per hour of work.</p>
+
+<h3>Why 14 agents and not 16</h3>
+<ul>
+  <li><b>The workflow tool would allow 16 at once on this machine</b> (32 threads), but wave C has 14 independent packages. Everything else waits on something: the install, the skeleton, the merge, your playtest.</li>
+  <li><b>The laptop is the build server.</b> Each Unreal build uses several GB of RAM. Three builds at once is the safe ceiling on 31.7 GB, so 14 agents already queue for the compiler. The wave C window allows two hours for that queue on top of the longest package.</li>
+  <li><b>One GPU with 8 GB.</b> Only one agent at a time can run a rendering editor, a game or a frame export. Tests run headless (<code>-nullrhi</code>) and can run in parallel.</li>
+  <li><b>More packages, more shared files.</b> Splitting further would mean more merge work for the integrator than it saves.</li>
+</ul>
+
+<h3>Rules for the agents</h3>
+<ul>
+  <li>One git worktree and one branch per package, branched from <code>unreal</code>. Only the integrator merges.</li>
+  <li>Locks are taken with the atomic lock script: <code>ue-build</code> (at most 3 at once), <code>gpu</code> (1). Shaders compile once into a shared cache.</li>
+  <li><code>.uasset</code> files are produced only by editor-Python scripts and rebuilt after every merge, never edited by hand.</li>
+  <li>Packages in wave C build against a mock link and fixed test shots, so none waits for another.</li>
+  <li>Models: Opus for design, core, integration and fixes; Sonnet for mechanical packages, reviews and test runs; no Fable. A package that fails is rerun one tier higher.</li>
+  <li>Reviews use three lenses; duplicate findings are merged before anything is verified.</li>
+  <li>A package is finished when it builds, its tests pass headless, and its report is written. Each finished package leaves a marker file, so a run stopped by a usage limit resumes without redoing work.</li>
+  <li>Worktrees with a <code>.venv</code> junction: remove the junction with <code>rmdir</code> before removing the worktree.</li>
+</ul>
+
+<h2>Timeline from Saturday 12:00</h2>
+<div class="legend">
+  <span><span class="sw" style="background:var(--s-py)"></span>Python</span>
+  <span><span class="sw" style="background:var(--s-ue)"></span>Unreal C++</span>
+  <span><span class="sw" style="background:var(--s-int)"></span>Integration, review, tests</span>
+  <span><span class="sw" style="background:var(--s-you)"></span>You</span>
+  <span><span class="sw" style="background:repeating-linear-gradient(135deg,#d6d5d0 0 3px,#fff 3px 6px)"></span>Buffer</span>
+  <span><span class="sw" style="background:var(--night);border:1px solid var(--line)"></span>Night</span>
+  <span class="crit">Bold label = critical path</span>
+</div>
+<div class="scroll"><div class="gantt-wrap" id="gw"><svg id="gantt" role="img" aria-label="Gantt chart of all agent packages from Saturday 12:00 to Monday 00:00"></svg><div class="tip" id="tip"></div></div></div>
+<p class="note">Assumptions: the install is done by 16:00, agents keep working through the night, and you play at 11:00 on Sunday. If the install takes longer, everything Unreal moves back by the same amount. If agents only work while you are awake (10:00–24:00), the same plan ends on Monday afternoon.</p>
+
+<details>
+  <summary>Table view of all packages</summary>
+  <div class="scroll"><table id="ptable"><tr><th>ID</th><th>Package</th><th>Who</th><th>From</th><th>To</th><th class="n">Hours</th></tr></table></div>
+</details>
+
+<h2>What you do</h2>
+<div class="scroll"><table>
+  <tr><th>When</th><th>Gate</th><th>What</th><th>Blocking?</th></tr>
+  <tr><td>Sat 12:00</td><td>Start</td><td>Your go for the multi-agent run, after a look at the weekly limit</td><td>yes</td></tr>
+  <tr><td>Sat 12:00–16:00</td><td>G1</td><td>Install Visual Studio 2022 (17.14 recommended) with “Game development with C++” (MSVC v143 14.44, Windows SDK 10.0.22621 or newer), or the VS 2026 IDE with the v143 build tools. Then the Epic Games Launcher with your Epic account, and Unreal Engine 5.7 or the newest 5.x. I cannot create accounts or accept licence terms for you.</td><td>yes, for everything Unreal</td></tr>
+  <tr><td>Sat ~15:00</td><td>G0</td><td>Look at the mockups of HUD, menus and viewer (PNG)</td><td>no</td></tr>
+  <tr><td>Sun morning</td><td>G2</td><td>First screenshots: the three tables, ball sets, a shot playing</td><td>no</td></tr>
+  <tr><td>Sun 11:00–12:30</td><td>G3</td><td>Playtest: every game type, the viewer from a script, one frame export; notes on how aiming, stroke, ball in hand and cameras feel</td><td>yes, for wave F</td></tr>
+  <tr><td>Sun 15:30</td><td>G4</td><td>Acceptance</td><td>—</td></tr>
+</table></div>
+
+<h2>Max agents against one agent</h2>
+<div class="scroll"><table>
+  <tr><th></th><th>Max agents (this plan)</th><th>One agent, one step after another</th></tr>
+  <tr><td>Build with all game types</td><td>Sun 29 Nov, 11:00 (reviewed)</td><td>Tue 1 Dec, ~11:00 (without separate reviews)</td></tr>
+  <tr><td>With 30 % buffer</td><td>Sun 29 Nov, 23:30</td><td>Wed 2 Dec, ~08:00</td></tr>
+  <tr><td>Agent runs, peak together</td><td>38, 14</td><td>1, 1</td></tr>
+  <tr><td>Tokens</td><td>≈5.9 M (5–7 M)</td><td>≈3.5 M (3–4.5 M)</td></tr>
+</table></div>
+<p class="note">Parallel work cuts the elapsed time to well under half but costs about 1.7 times the tokens. Every agent reads in on its own, and the plan adds a merge, reviews and a mock link so packages can be built before the real one exists. The gain is limited because the install, the skeleton, the merge and your playtest each happen once and in order.</p>
+
+<h2>Risks</h2>
+<div class="scroll"><table>
+  <tr><th>Risk</th><th>Effect</th><th>What the plan does</th></tr>
+  <tr><td>Install takes longer (download size, bandwidth)</td><td>all Unreal waves move back</td><td>start the downloads first; wave A runs meanwhile</td></tr>
+  <tr><td>Laptop as build server for 14 agents (RAM)</td><td>wave C stretches beyond its window</td><td>build lock, at most 3 builds with limited compile jobs each; two hours of queue already planned</td></tr>
+  <tr><td>Merge conflicts in shared files</td><td>integration takes longer</td><td>B1 fixes interfaces and file ownership; one integrator</td></tr>
+  <tr><td>Binary assets cannot be merged</td><td>lost changes</td><td>assets only from editor-Python scripts, rebuilt on merge</td></tr>
+  <tr><td>Table models and physics disagree on pockets</td><td>a ball drops beside the pocket on screen</td><td>C3 checks pocket positions and radii of the pool and snooker models against the table specs; golden pocket shots from A3</td></tr>
+  <tr><td>Feel and look cannot be judged by agents</td><td>controls feel wrong</td><td>screenshots at G2, your playtest at G3, wave F</td></tr>
+  <tr><td>No carom table model in pooltool</td><td>plain table until D2</td><td>procedural table from the physics dimensions, so the geometry matches exactly</td></tr>
+  <tr><td>Units and handedness (m right-handed → cm left-handed)</td><td>balls roll or spin the wrong way</td><td>one conversion module, golden-trajectory tests (C2)</td></tr>
+  <tr><td>Frame export needs the GPU</td><td>cannot run headless or in parallel</td><td>GPU lock; export tests run in wave E</td></tr>
+  <tr><td>numba compiles on first use</td><td>first shot slow</td><td>warm-up at server start, writable cache folder in the package</td></tr>
+  <tr><td>Rules are pooltool's</td><td>whatever pooltool's rulesets leave out stays missing</td><td>rulesets reused unchanged; gaps are listed in the E7 report</td></tr>
+  <tr><td>Upstream pooltool keeps moving</td><td>decoupling patch needs rebasing</td><td>keep the patch small; it can be offered upstream</td></tr>
+  <tr><td>Token budget</td><td>runs stop at the limit</td><td>check the weekly limit before starting; earlier runs with up to 16 parallel agents hit the limits; marker files allow resuming</td></tr>
+</table></div>
+
+<h2>Not in this plan</h2>
+<ul>
+  <li>Anything pooltool cannot do today, for example a computer opponent or a live trajectory preview while aiming</li>
+  <li>Online play, VR, Mac and Linux builds</li>
+  <li>Python running inside Unreal at runtime (third-party plugins only)</li>
+  <li>Any change to pooltool's physics or rules</li>
+</ul>
+
+<h2>How the numbers were measured</h2>
+<div class="scroll"><table>
+  <tr><th>Number</th><th>Command (in the clone)</th></tr>
+  <tr><td>28,020 lines</td><td><code>find pooltool -name "*.py" | xargs cat | wc -l</code></td></tr>
+  <tr><td>21 files, 6,829 lines</td><td><code>grep -rlE "^\s*(from|import) (panda3d|direct)" --include=*.py pooltool | xargs cat | wc -l</code></td></tr>
+  <tr><td>4 test files, 721 lines</td><td>the same with <code>tests</code></td></tr>
+  <tr><td>lines per file</td><td><code>wc -l</code> on the files named in the tables</td></tr>
+  <tr><td>five game types</td><td><code>GameType</code> in <code>pooltool/game/datatypes.py</code>, ruleset map in <code>pooltool/ruleset/__init__.py</code></td></tr>
+  <tr><td>41 .glb, 207 MB</td><td><code>find pooltool/models -name "*.glb" | wc -l</code>, <code>du -sh pooltool/models</code></td></tr>
+  <tr><td>506 KiB, 7.0 / 4.4 ms</td><td>Python 3.13: <code>json.dumps</code> and <code>json.loads</code> of a dict with 3 balls × 1,200 samples × 7 random floats, median of 50 runs</td></tr>
+  <tr><td>Visual Studio</td><td><code>vswhere.exe -all -products *</code></td></tr>
+  <tr><td>RAM, CPU, GPU, disk</td><td><code>Get-CimInstance Win32_ComputerSystem</code>, <code>Win32_Processor</code>, <code>nvidia-smi</code>, <code>df -h</code></td></tr>
+</table></div>
+
+<h2>Sources</h2>
+<ul>
+  <li><a href="https://dev.epicgames.com/documentation/unreal-engine/scripting-the-unreal-editor-using-python?lang=en-US">Epic: Scripting the Unreal Editor using Python</a> (Python is editor-only)</li>
+  <li><a href="https://dev.epicgames.com/documentation/unreal-engine/hardware-and-software-specifications-for-unreal-engine?lang=en-US">Epic: Hardware and software specifications</a></li>
+  <li><a href="https://forums.unrealengine.com/t/unreal-engine-5-7-and-visual-studio-2026/2674488/14">Forum: Unreal Engine 5.7 and Visual Studio 2026</a> (VS 2022 17.8+, 17.14 recommended, MSVC 14.44)</li>
+  <li><a href="https://forums.unrealengine.com/t/unreal-engine-5-7-visual-studio-2026-build-engine-from-source/2677959/5">Forum: UE 5.7 with the VS 2022 build tools</a></li>
+  <li><a href="https://github.com/jokance/UnrealPython">UnrealPython on GitHub</a> and <a href="https://forums.unrealengine.com/t/open-source-unrealpython-runtime-python-integration-for-unreal-engine-5/2731632">its forum post</a> (considered, not used)</li>
+  <li><a href="https://numba.readthedocs.io/en/stable/release/0.63.0-notes.html">Numba 0.63.0 release notes</a> (Python 3.14 support)</li>
+</ul>
+
+</main>
+<script>
+(function () {
+  var rows = [
+    {g: 'Start'},
+    {id: 'G1', t: 'Install VS 2022 and Unreal Engine', k: 'you', s: 0, e: 4, crit: 1},
+    {g: 'Wave A · Python and preparation · 8 agents'},
+    {id: 'A1', t: 'Decouple Panda3D from import pooltool', k: 'py', m: 'Opus', s: 0, e: 2},
+    {id: 'A2', t: 'Game server: protocol, five game types', k: 'py', m: 'Opus', s: 0, e: 4},
+    {id: 'A3', t: 'Shot export incl. pocket drops, fixtures', k: 'py', m: 'Sonnet', s: 0, e: 3},
+    {id: 'A4', t: 'C++ drafts: protocol, units, interpolation', k: 'ue', m: 'Opus', s: 0, e: 2},
+    {id: 'A5', t: 'Carom table geometry, mockups', k: 'ue', m: 'Sonnet', s: 0, e: 2},
+    {id: 'A7', t: 'pt.show() starts the Unreal viewer', k: 'py', m: 'Opus', s: 0, e: 3},
+    {id: 'A8', t: 'Image export: frames into pooltool formats', k: 'py', m: 'Sonnet', s: 0, e: 2},
+    {id: 'G0', t: 'Look at the mockups (optional)', k: 'you', s: 3, e: 3.5},
+    {id: 'A6', t: 'Session, shot history, error handling', k: 'py', m: 'Sonnet', s: 3, e: 6},
+    {g: 'Wave B · Unreal skeleton · 1 agent'},
+    {id: 'B1', t: 'Project, build, test runner, locks', k: 'ue', m: 'Opus', s: 4, e: 6, crit: 1},
+    {g: 'Wave C · parallel build · 14 agents'},
+    {id: 'C1', t: 'Link: WebSocket, server process, viewer', k: 'ue', m: 'Opus', s: 6, e: 11},
+    {id: 'C2', t: 'Trajectory player, playback, golden tests', k: 'ue', m: 'Opus', s: 6, e: 11},
+    {id: 'C3', t: 'Three tables, all ball sets, pockets', k: 'ue', m: 'Sonnet', s: 6, e: 11},
+    {id: 'C4', t: 'Cue actor, cue collision (CueAvoid)', k: 'ue', m: 'Sonnet', s: 6, e: 9},
+    {id: 'C5', t: 'Cameras: orbit, top, free, slots', k: 'ue', m: 'Sonnet', s: 6, e: 9},
+    {id: 'C6', t: 'HUD: english, jack, power, stats, help', k: 'ue', m: 'Sonnet', s: 6, e: 10},
+    {id: 'C7', t: 'Menus and all settings', k: 'ue', m: 'Sonnet', s: 6, e: 11},
+    {id: 'C8', t: 'Input: aim, elevation, contact, stroke', k: 'ue', m: 'Opus', s: 6, e: 10},
+    {id: 'C9', t: 'Game flow for all five game types', k: 'ue', m: 'Opus', s: 6, e: 11, crit: 1},
+    {id: 'C10', t: 'Packaging, bundled Python runtime', k: 'int', m: 'Sonnet', s: 6, e: 9},
+    {id: 'C11', t: 'Ball in hand', k: 'ue', m: 'Opus', s: 6, e: 9},
+    {id: 'C12', t: 'Call shot, pick ball', k: 'ue', m: 'Sonnet', s: 6, e: 9},
+    {id: 'C13', t: 'Viewer mode: shot list, parallel mode', k: 'ue', m: 'Sonnet', s: 6, e: 10},
+    {id: 'C14', t: 'Frame export, offscreen rendering', k: 'ue', m: 'Opus', s: 6, e: 10},
+    {g: 'Wave D · integration · 4 agents'},
+    {id: 'D1', t: 'Merge and wire everything', k: 'int', m: 'Opus', s: 13, e: 18, crit: 1},
+    {id: 'D2', t: 'Look: materials, light, performance', k: 'ue', m: 'Sonnet', s: 13, e: 17},
+    {id: 'D3', t: 'Sounds from shot events', k: 'ue', m: 'Sonnet', s: 13, e: 15},
+    {id: 'D4', t: 'Pocket drops, 3D physics on screen', k: 'ue', m: 'Sonnet', s: 13, e: 15},
+    {g: 'Wave E · hardening · 7 agents'},
+    {id: 'E1', t: 'Review: C++ correctness', k: 'int', m: 'Opus', s: 18, e: 19},
+    {id: 'E2', t: 'Review: protocol and Python', k: 'int', m: 'Opus', s: 18, e: 19},
+    {id: 'E3', t: 'Review: test gaps', k: 'int', m: 'Opus', s: 18, e: 19},
+    {id: 'E5', t: 'Packaged build, every game type', k: 'int', m: 'Sonnet', s: 18, e: 21},
+    {id: 'E4', t: 'Fixes from reviews and end-to-end run', k: 'int', m: 'Opus', s: 19, e: 22, crit: 1},
+    {id: 'E6', t: 'Final test run', k: 'int', m: 'Sonnet', s: 22, e: 23, crit: 1},
+    {id: 'E7', t: 'Report, build instructions', k: 'int', m: 'Sonnet', s: 22, e: 23},
+    {g: 'Your playtest and wave F · 4 agents'},
+    {id: 'G3', t: 'Playtest', k: 'you', s: 23, e: 24.5, crit: 1},
+    {id: 'F1', t: 'Feel of aim and stroke', k: 'ue', m: 'Opus', s: 24.5, e: 27.5, crit: 1},
+    {id: 'F2', t: 'Cameras', k: 'ue', m: 'Sonnet', s: 24.5, e: 27.5},
+    {id: 'F3', t: 'Look', k: 'ue', m: 'Sonnet', s: 24.5, e: 27.5},
+    {id: 'F4', t: 'Ball in hand, call shot', k: 'ue', m: 'Sonnet', s: 24.5, e: 27.5},
+    {id: 'G4', t: 'Acceptance', k: 'you', s: 27.5, e: 28},
+    {id: 'BUF', t: 'Buffer, 30 %', k: 'buf', s: 27.5, e: 35.5}
+  ];
+  var fill = {py: 'var(--s-py)', ue: 'var(--s-ue)', int: 'var(--s-int)', you: 'var(--s-you)', buf: 'url(#hatch)'};
+  var who = {py: 'Python', ue: 'Unreal C++', int: 'Integration, review, tests', you: 'You', buf: 'Buffer'};
+  var days = ['Sat', 'Sun', 'Mon', 'Tue'];
+  function fmt(t) {
+    var tot = 12 + t, d = Math.floor(tot / 24), h = tot - d * 24, hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+    return days[d] + ' ' + String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+  }
+  var W = 1060, L = 320, R = 1046, T0 = 0, T1 = 36, rowH = 20, top = 40;
+  var sx = function (t) { return L + (t - T0) / (T1 - T0) * (R - L); };
+  var H = top + rows.length * rowH + 10;
+  var NS = 'http://www.w3.org/2000/svg';
+  var svg = document.getElementById('gantt');
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  svg.setAttribute('width', '100%');
+  svg.style.minWidth = '960px';
+  function el(n, a, txt) {
+    var e = document.createElementNS(NS, n);
+    for (var k in a) e.setAttribute(k, a[k]);
+    if (txt != null) e.textContent = txt;
+    svg.appendChild(e);
+    return e;
+  }
+  var defs = document.createElementNS(NS, 'defs');
+  defs.innerHTML = '<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(135)"><rect width="6" height="6" fill="#fff"/><rect width="3" height="6" fill="#d6d5d0"/></pattern>';
+  svg.appendChild(defs);
+  el('rect', {x: sx(12), y: top - 6, width: sx(20) - sx(12), height: H - top, fill: 'var(--night)'});
+  el('text', {x: (sx(12) + sx(20)) / 2, y: H - 2, 'font-size': 12, fill: '#6b6a66', 'text-anchor': 'middle'}, 'night');
+  for (var t = 0; t <= 36; t += 2) {
+    el('line', {x1: sx(t), x2: sx(t), y1: top - 6, y2: H - 14, stroke: 'var(--grid)', 'stroke-width': 1});
+    var hr = (12 + t) % 24;
+    el('text', {x: sx(t), y: top - 12, 'font-size': 12, fill: '#6b6a66', 'text-anchor': 'middle'}, String(hr).padStart(2, '0'));
+    if (hr === 0 || t === 0) {
+      el('text', {x: sx(t), y: top - 28, 'font-size': 12, 'font-weight': 600, fill: '#1d1d1b', 'text-anchor': t === 0 ? 'start' : t === 36 ? 'end' : 'middle'},
+        days[Math.floor((12 + t) / 24)] + (t === 0 ? ' 28 Nov' : t === 12 ? ' 29 Nov' : ' 30 Nov'));
+    }
+  }
+  var tip = document.getElementById('tip'), wrap = document.getElementById('gw');
+  var tbl = document.getElementById('ptable');
+  rows.forEach(function (r, i) {
+    var y = top + i * rowH;
+    if (r.g) {
+      el('text', {x: 4, y: y + 14, 'font-size': 12, 'font-weight': 600, fill: '#52514e'}, r.g);
+      el('line', {x1: 0, x2: R, y1: y + 2, y2: y + 2, stroke: 'var(--line)', 'stroke-width': 1});
+      return;
+    }
+    el('text', {x: 14, y: y + 14, 'font-size': 12, 'font-weight': r.crit ? 600 : 400, fill: '#1d1d1b'}, r.id + '  ' + r.t);
+    var bar = el('rect', {x: sx(r.s), y: y + 4, width: Math.max(4, sx(r.e) - sx(r.s)), height: 12, rx: 3, fill: fill[r.k]});
+    if (r.k === 'buf') { bar.setAttribute('stroke', '#bdbcb6'); bar.setAttribute('stroke-width', '1'); }
+    var h = r.e - r.s;
+    var hit = el('rect', {x: 0, y: y, width: R, height: rowH, fill: 'transparent'});
+    var html = '<b>' + r.id + ' ' + r.t + '</b><br>' + who[r.k] + (r.m ? ' · ' + r.m : '') +
+      '<br>' + fmt(r.s) + ' – ' + fmt(r.e) + ' · ' + h + ' h' +
+      (r.m ? '<br>≈' + (80 + 25 * h) + 'k tokens' : '') + (r.crit ? '<br>critical path' : '');
+    hit.addEventListener('mousemove', function (ev) {
+      var b = wrap.getBoundingClientRect();
+      tip.innerHTML = html; tip.style.display = 'block';
+      var x = ev.clientX - b.left + 14, yy = ev.clientY - b.top + 14;
+      if (x + 330 > b.width) x = ev.clientX - b.left - 334;
+      tip.style.left = x + 'px'; tip.style.top = yy + 'px';
+    });
+    hit.addEventListener('mouseleave', function () { tip.style.display = 'none'; });
+    var tr = document.createElement('tr');
+    [r.id, r.t, who[r.k] + (r.m ? ' · ' + r.m : ''), fmt(r.s), fmt(r.e), String(h)].forEach(function (c, j) {
+      var td = document.createElement('td'); td.textContent = c; if (j === 5) td.className = 'n'; tr.appendChild(td);
+    });
+    tbl.appendChild(tr);
+  });
+})();
+</script>
+</body>
+</html>
