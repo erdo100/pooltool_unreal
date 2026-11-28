@@ -74,13 +74,14 @@ FPtWebSocketLink::FPtWebSocketLink()
 FPtWebSocketLink::~FPtWebSocketLink()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+	const double Grace = StopGraceSeconds();
 	if (Transport.IsValid())
 	{
 		Transport->Close();
 	}
 	Transport.Reset();
 	RetiredTransports.Reset();
-	StopServer(2.0);
+	StopServer(Grace);
 	// The callbacks belong to whoever is deleting the link; they are dropped, not called.
 	Posted.Reset();
 	Pending.Reset();
@@ -89,6 +90,13 @@ FPtWebSocketLink::~FPtWebSocketLink()
 double FPtWebSocketLink::Now() const
 {
 	return FPlatformTime::Seconds();
+}
+
+double FPtWebSocketLink::StopGraceSeconds() const
+{
+	// --once ends the server when a client it welcomed leaves; before the welcome nothing
+	// would end it, so it is killed at once. Its session is on disk either way.
+	return Step == EStep::Connected ? 2.0 : 0.0;
 }
 
 // ---------------------------------------------------------------------------------
@@ -426,8 +434,9 @@ void FPtWebSocketLink::Disconnect()
 		return;
 	}
 	UE_LOG(LogPoolTool, Log, TEXT("[Link] disconnecting"));
+	const double Grace = StopGraceSeconds();
 	RetireTransport();
-	StopServer(2.0); // --once ends it when the connection closes; killed after 2 s
+	StopServer(Grace);
 	Step = EStep::Idle;
 	bRecovering = false;
 	FailAllPending(PtLinkError::Disconnected, TEXT("the link was disconnected"));

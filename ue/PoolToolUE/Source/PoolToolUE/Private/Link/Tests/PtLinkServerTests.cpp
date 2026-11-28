@@ -402,6 +402,7 @@ bool FPtLinkServerGameTest::RunTest(const FString& Parameters)
 		Context->Note(FString::Printf(TEXT("first new_game sent with the server %s"), Context->Link->IsServerReady() ? TEXT("ready") : TEXT("still warming up")));
 	}));
 	AddGameAndShot(Context, TEXT("THREECUSHION"), 3.5, 80.0, 0.2, TEXT("at once after the welcome"));
+	AddGameAndShot(Context, TEXT("NINEBALL"), 6.0, 90.0, 0.0, TEXT("next, still at the start"));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Context, TEXT("ready"), 240.0, [Context] { return Context->Link->IsServerReady(); }));
 	ADD_LATENT_AUTOMATION_COMMAND(FDo(Context, [Context]
 	{

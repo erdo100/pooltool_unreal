@@ -163,6 +163,8 @@ private:
 	void FlushOutsideCalls();
 	void SetStatus(EPtLinkStatus NewStatus);
 	double Now() const;
+	/** Seconds a server this link started gets to end by itself when the link closes (2 s once welcomed, else 0). */
+	double StopGraceSeconds() const;
 
 	void StartAttempt();
 	void StartServer();
