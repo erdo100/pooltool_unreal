@@ -16,7 +16,8 @@
 //
 // Demo (WAVE_C.md section 7): -PtDemo=Table builds a table with the balls of the mock's
 // canned state and a camera. Options: -PtDemoTable=<TableName> (default BILLIARD_WIP),
-// -PtDemoStyle=<style id>, -PtDemoCloth=blue|green|grey, -PtDemoView=corner|side|end|top|
+// -PtDemoStyle=<style id>, -PtDemoCloth=blue|green|grey, -PtDemoFrontLight (a light from the camera side,
+// to see the base of the table, which the level's lamp leaves dark), -PtDemoView=corner|side|end|top|
 // close|low|lamp. It logs "[Table] demo ready".
 
 #pragma once

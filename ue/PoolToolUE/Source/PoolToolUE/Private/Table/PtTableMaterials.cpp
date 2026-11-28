@@ -100,10 +100,14 @@ namespace PtTableMaterials
 			Instance->SetScalarParameterValue(TEXT("GrainContrast"), Look.GrainContrast);
 			Instance->SetScalarParameterValue(TEXT("TextureScale"), Look.TextureScale);
 			Instance->SetScalarParameterValue(TEXT("Specular"), Look.Specular);
+			Instance->SetScalarParameterValue(TEXT("ClearCoat"), Look.Coat);
+			Instance->SetScalarParameterValue(TEXT("ClearCoatRoughness"), Look.CoatRoughness);
 			break;
 		case EPtSurfaceKind::Paint:
 			Instance->SetScalarParameterValue(TEXT("Metallic"), Look.Metallic);
 			Instance->SetScalarParameterValue(TEXT("Specular"), Look.Specular);
+			Instance->SetScalarParameterValue(TEXT("ClearCoat"), Look.Coat);
+			Instance->SetScalarParameterValue(TEXT("ClearCoatRoughness"), Look.CoatRoughness);
 			break;
 		case EPtSurfaceKind::Emissive:
 			Instance->SetVectorParameterValue(TEXT("EmissiveColor"), Look.Color);

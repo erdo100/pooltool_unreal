@@ -50,11 +50,23 @@ struct POOLTOOLUE_API FPtSurfaceLook
 	float TextureScale = 1.0f;
 	/** Emissive: strength of EmissiveColor (= Color). */
 	float Emissive = 0.0f;
+	/** Wood and paint: the clear coat (lacquer) amount, 0 for none, and how rough it is. */
+	float Coat = 0.0f;
+	float CoatRoughness = 0.15f;
 
 	static FPtSurfaceLook Paint(const FLinearColor& InColor, float InRoughness, float InMetallic = 0.0f);
 	static FPtSurfaceLook Wood(const FLinearColor& Base, const FLinearColor& Grain, float Pivot, float Contrast, float InRoughness, float Scale = 0.8f);
 	static FPtSurfaceLook Cloth(const FLinearColor& InColor);
 	static FPtSurfaceLook Glow(const FLinearColor& InColor, float Strength);
+
+	/** This look under a clear coat (lacquer): Amount 0..1, a rougher coat for satin. */
+	FPtSurfaceLook WithCoat(float Amount, float InCoatRoughness) const
+	{
+		FPtSurfaceLook Look = *this;
+		Look.Coat = Amount;
+		Look.CoatRoughness = InCoatRoughness;
+		return Look;
+	}
 };
 
 /** The parts of the carom table; each is one mesh section with one material. */
