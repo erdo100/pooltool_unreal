@@ -66,6 +66,35 @@ def editor_cmd_exe() -> Path:
     return engine_root() / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe"
 
 
+_packaged_exe: Path | None = None
+"""Set by :func:`use_packaged_game`: the packaged ``PoolToolUE.exe`` to start instead."""
+
+
+def use_packaged_game(exe: Path) -> None:
+    """Start the packaged game ``exe`` (no project) instead of the uncooked project
+
+    The checks' ``--exe`` option (wave E); ``POOLTOOL_UNREAL_EXE`` does the same.
+    """
+    global _packaged_exe
+    exe = Path(exe).resolve()
+    if not exe.is_file():
+        raise FileNotFoundError(exe)
+    _packaged_exe = exe
+
+
+def game_executable() -> Path:
+    """What starts the game: the packaged exe if one was chosen, else ``UnrealEditor-Cmd.exe``"""
+    if _packaged_exe is None and os.environ.get("POOLTOOL_UNREAL_EXE"):
+        use_packaged_game(Path(os.environ["POOLTOOL_UNREAL_EXE"]))
+    return _packaged_exe if _packaged_exe is not None else editor_cmd_exe()
+
+
+def game_project() -> Path | None:
+    """The project to pass with ``-game``; none for a packaged game"""
+    game_executable()
+    return None if _packaged_exe is not None else PROJECT
+
+
 def screenshot_args(
     png: Path,
     wait_log: str,
@@ -98,10 +127,13 @@ def screenshot_args(
 
 
 def log_problems(log_file: Path) -> list[str]:
-    """The game's own warnings and errors (``LogPoolTool``), and fatal lines"""
+    """The game's own warnings and errors (``LogPoolTool``), fatal lines and GPU device
+    losses (``DXGI_ERROR``)"""
     if not log_file.is_file():
         return [f"no log at {log_file}"]
-    pattern = re.compile(r"LogPoolTool: (Warning|Error)|Fatal error|Assertion failed")
+    pattern = re.compile(
+        r"LogPoolTool: (Warning|Error)|Fatal error|Assertion failed|DXGI_ERROR"
+    )
     with open(log_file, encoding="utf-8", errors="replace") as fp:
         return [line.rstrip() for line in fp if pattern.search(line)]
 
@@ -160,8 +192,11 @@ __all__ = [
     "SCREENSHOT_DIR",
     "editor_cmd_exe",
     "engine_root",
+    "game_executable",
+    "game_project",
     "log_lines",
     "log_problems",
     "screenshot_args",
     "tool_locks",
+    "use_packaged_game",
 ]

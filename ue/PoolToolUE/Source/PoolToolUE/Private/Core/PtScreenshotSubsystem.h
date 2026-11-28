@@ -51,6 +51,8 @@ private:
 	double Interval = 1.0;
 	double Timeout = 120.0;
 	bool bEachLog = false;
+	/** -PtShotNoQuit (wave E): keep running after the last picture (the package smoke test's autoplay ends the game). */
+	bool bNoQuit = false;
 
 	TSharedPtr<FPtLogWatcher> Watcher;
 	FTSTicker::FDelegateHandle TickerHandle;

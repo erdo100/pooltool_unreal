@@ -19,7 +19,9 @@ shot plays and at its end).
 Holds a ue-build slot, then the gpu lock (like every tool, in this order). Builds the
 level first if Content/ has none (rebuild_assets.ps1). Exit code: 0 when every PNG exists
 (their paths are printed), 1 when the game ended without them (the reason from its log is
-printed), 2 on the timeout, 3 when no lock slot came in time.
+printed) or an autoplay logged "[Game] autoplay failed" (wave E), 2 on the timeout, 3 when
+no lock slot came in time. ue\tools\autoplay_check.py checks whole autoplayed games
+without pictures.
 
 .EXAMPLE
 ue\tools\screenshot.ps1 -Out C:\temp\level.png
@@ -105,6 +107,13 @@ function Invoke-Screenshot {
     }
     Write-Host ("screenshot: done in {0:N0} s" -f $watch.Elapsed.TotalSeconds)
     foreach ($file in $expected) { Write-Output $file }
+    # Wave E: an autoplay that did not play its game still pads its snapshot lines, so the
+    # pictures exist; its failure line decides (E3.2).
+    $failed = @(Select-String -Path $log -SimpleMatch -Pattern '[Game] autoplay failed' -ErrorAction SilentlyContinue)
+    if ($failed.Count -gt 0) {
+        Write-Host ('screenshot: the autoplay failed: ' + $failed[0].Line)
+        return 1
+    }
     return 0
 }
 

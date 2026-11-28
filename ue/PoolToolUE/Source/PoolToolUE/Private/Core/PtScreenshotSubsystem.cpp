@@ -71,6 +71,7 @@ void UPtScreenshotSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	FParse::Value(Cmd, TEXT("-PtShotInterval="), Interval);
 	FParse::Value(Cmd, TEXT("-PtShotTimeout="), Timeout);
 	bEachLog = FParse::Param(Cmd, TEXT("PtShotEachLog"));
+	bNoQuit = FParse::Param(Cmd, TEXT("PtShotNoQuit"));
 	Count = FMath::Max(1, Count);
 	// Announce before the watcher listens: the announcement contains the wait text and would
 	// otherwise satisfy the wait at once (found by C1, C8 and C14 in wave C).
@@ -236,5 +237,8 @@ void UPtScreenshotSubsystem::Finish(bool bOk, const FString& Message)
 	{
 		UE_LOG(LogPoolTool, Error, TEXT("[Screenshot] failed: %s"), *Message);
 	}
-	FPlatformMisc::RequestExit(false, TEXT("PtScreenshot"));
+	if (!bNoQuit || !bOk)
+	{
+		FPlatformMisc::RequestExit(false, TEXT("PtScreenshot"));
+	}
 }

@@ -22,10 +22,15 @@ Steps (each can be skipped, so a repeat run after a change takes only what chang
                                     for this folder; an installer runs
                                     PtRuntime\tools\warm_numba_cache.cmd at the install place,
                                     otherwise the first game start fills it, CONTRACT.md 2)
-  8. smoke test                     PoolToolUE.exe -nullrhi with the bundled server, two
-                                    autoplayed nine-ball shots (-PtAutoplay=2 -PtAutoplayQuit;
-                                    before wave D: -PtMock -ExecCmds=quit): starts and
-                                    quits cleanly (exit 0), log checked for errors
+  8. smoke test                     PoolToolUE.exe rendered offscreen (wave E; -SmokeHeadless:
+                                    -nullrhi as before) from the main menu with the bundled
+                                    server, two autoplayed nine-ball shots (-PtAutoplay=2
+                                    -PtAutoplayQuit): starts and quits cleanly (exit 0), plays
+                                    its shots, a picture of the main menu that is not empty,
+                                    and a log without LogPoolTool warnings or errors (but the
+                                    allow-list below), fatal lines or DXGI errors; holds the
+                                    tools' gpu lock while it renders. A wider check from a
+                                    copy outside the repository: ue\packaging\check_packaged.py
 
 The Python for step 2 is, in this order: -Python, $env:POOLTOOL_UE_PYTHON,
 <repo>\.venv\Scripts\python.exe. It needs pooltool's dependencies and websockets installed.
@@ -51,6 +56,7 @@ param(
     [switch]$SmokeOnly,
     [ValidateSet('EIGHTBALL', 'NINEBALL', 'THREECUSHION', 'SNOOKER', 'SUMTOTHREE')][string]$SmokeGameType = 'NINEBALL',
     [int]$SmokeShots = 2,
+    [switch]$SmokeHeadless,
     [switch]$Clean,
     [int]$LockTimeoutSeconds = 7200,
     [int]$TimeoutMinutes = 90
@@ -184,6 +190,10 @@ try {
     }
 
     if (-not $NoSmoke) {
+        # LogPoolTool warnings a clean packaged run may log; anything else fails the smoke test (E3.4).
+        $allowedWarnings = @(
+            '\[Cue\] strike without a stroke posed'
+        )
         Step 'smoke test' {
             $exe = Join-Path $stage 'PoolToolUE.exe'
             if (-not (Test-Path $exe)) { throw "no $exe" }
@@ -192,17 +202,41 @@ try {
             # Wave D: the real bundled server instead of -PtMock (whose fixtures are not
             # packaged), and two autoplayed shots: proves that the packaged game finds
             # PtRuntime (PtRuntimePaths), starts ptserver from it and plays.
-            $smokeArgs = @('-nullrhi', '-nosound', '-unattended', '-nosplash', '-PtDemo=Game', "-PtGameType=$SmokeGameType",
-                "-PtAutoplay=$SmokeShots", '-PtAutoplayDelay=0.5', '-PtAutoplayQuit', "-abslog=$gameLog")
-            $watch = [Diagnostics.Stopwatch]::StartNew()
-            $process = Start-Process -FilePath $exe -ArgumentList (($smokeArgs | ForEach-Object { Format-PtArgument $_ }) -join ' ') -PassThru -WindowStyle Hidden
-            $handle = $process.Handle
-            if (-not $process.WaitForExit(300000)) {
-                & taskkill.exe /PID $process.Id /T /F | Out-Null
-                throw 'the packaged game did not quit within 300 s'
+            # Wave E: rendered offscreen and from the main menu (the packaged welcome, table
+            # list, setup page and start), so cooked shaders, materials and fonts are used;
+            # -SmokeHeadless keeps wave D's -nullrhi run of the -PtDemo=Game game.
+            $menuPng = Join-Path $PtLogDir "package-smoke-$stamp.png"
+            Remove-Item -LiteralPath $menuPng -ErrorAction SilentlyContinue
+            if ($SmokeHeadless) {
+                $smokeArgs = @('-nullrhi', '-PtDemo=Game')
+            } else {
+                $smokeArgs = @('-RenderOffscreen', '-windowed', '-ForceRes', '-ResX=1280', '-ResY=720', "-PtShot=$menuPng",
+                    '-PtShotFrames=10', '-PtShotSeconds=1', '-PtShotNoQuit')
             }
-            $watch.Stop()
-            Write-Host ("  PoolToolUE.exe -nullrhi, {0} autoplay of {1} shots: exit code {2} after {3:N1} s" -f $SmokeGameType, $SmokeShots, $process.ExitCode, $watch.Elapsed.TotalSeconds)
+            $smokeArgs += @('-nosound', '-unattended', '-nosplash', "-PtGameType=$SmokeGameType",
+                "-PtAutoplay=$SmokeShots", '-PtAutoplayDelay=0.5', '-PtAutoplayQuit', "-abslog=$gameLog")
+            $gpuSlots = @()
+            if (-not $SmokeHeadless) {
+                $gpuSlots += Enter-PtLock -Pool 'ue-build' -Note "package smoke $PtRepoRoot" -TimeoutSeconds $LockTimeoutSeconds
+                $gpuSlots += Enter-PtLock -Pool 'gpu' -Note "package smoke $PtRepoRoot" -TimeoutSeconds $LockTimeoutSeconds
+            }
+            try {
+                $watch = [Diagnostics.Stopwatch]::StartNew()
+                # Unreal reads -Key="a b" itself, so the wait text is written by hand (screenshot.ps1 does the same).
+                $argLine = ($smokeArgs | ForEach-Object { Format-PtArgument $_ }) -join ' '
+                if (-not $SmokeHeadless) { $argLine += ' -PtShotWaitLog="[Game] autoplay: main menu"' }
+                $process = Start-Process -FilePath $exe -ArgumentList $argLine -PassThru -WindowStyle Hidden
+                $handle = $process.Handle
+                if (-not $process.WaitForExit(300000)) {
+                    & taskkill.exe /PID $process.Id /T /F | Out-Null
+                    throw 'the packaged game did not quit within 300 s'
+                }
+                $watch.Stop()
+            } finally {
+                foreach ($s in $gpuSlots) { Exit-PtLock -SlotDir $s }
+            }
+            Write-Host ("  PoolToolUE.exe {0}, {1} autoplay of {2} shots: exit code {3} after {4:N1} s" -f `
+                $(if ($SmokeHeadless) { '-nullrhi' } else { 'offscreen' }), $SmokeGameType, $SmokeShots, $process.ExitCode, $watch.Elapsed.TotalSeconds)
             if (Test-Path $gameLog) {
                 $errors = @(Select-String -Path $gameLog -Pattern 'Error:|Fatal error|Assertion failed|Unhandled Exception' | Select-Object -First 10)
                 $errors | ForEach-Object { Write-Host ('  log: ' + $_.Line.Trim()) }
@@ -211,8 +245,31 @@ try {
                 if (-not (Select-String -Path $gameLog -Pattern ('\[Game\] autoplay done: {0}, {1} shot\(s\) played' -f $SmokeGameType, $SmokeShots) -Quiet)) {
                     throw "the packaged game did not play its $SmokeShots shot(s)"
                 }
-                if (@(Select-String -Path $gameLog -Pattern 'LogPoolTool: Error').Count -gt 0) { throw 'the game logged errors' }
+                $problems = @(Select-String -Path $gameLog -Pattern 'LogPoolTool: (Warning|Error)|Fatal error|DXGI_ERROR|LogStreaming: Error' |
+                    Where-Object { $line = $_.Line; -not ($allowedWarnings | Where-Object { $line -match $_ }) })
+                $problems | Select-Object -First 10 | ForEach-Object { Write-Host ('  problem: ' + $_.Line.Trim()) }
+                if ($problems.Count -gt 0) { throw "the game logged $($problems.Count) warning(s) or error(s)" }
             } else { Write-Host '  (the game wrote no log)'; throw 'no log from the packaged game' }
+            if (-not $SmokeHeadless) {
+                if (-not (Test-Path -LiteralPath $menuPng)) { throw 'no picture of the main menu' }
+                Add-Type -AssemblyName System.Drawing
+                $bitmap = [System.Drawing.Bitmap]::FromFile($menuPng)
+                try {
+                    # The share of pixels that differ from the top-left one: an empty or black
+                    # menu (fonts or materials not cooked) is nearly one colour.
+                    $corner = $bitmap.GetPixel(0, 0)
+                    $differ = 0; $total = 0
+                    for ($y = 0; $y -lt $bitmap.Height; $y += 8) {
+                        for ($x = 0; $x -lt $bitmap.Width; $x += 8) {
+                            $c = $bitmap.GetPixel($x, $y); $total++
+                            if ([Math]::Abs($c.R - $corner.R) + [Math]::Abs($c.G - $corner.G) + [Math]::Abs($c.B - $corner.B) -gt 30) { $differ++ }
+                        }
+                    }
+                } finally { $bitmap.Dispose() }
+                $share = 100.0 * $differ / [Math]::Max(1, $total)
+                Write-Host ("  main menu picture {0}: {1:N1} % of the pixels away from the background" -f $menuPng, $share)
+                if ($share -lt 1.0) { throw 'the main menu picture is nearly empty' }
+            }
             if ($process.ExitCode -ne 0) { throw "exit code $($process.ExitCode)" }
         }
     }

@@ -106,8 +106,8 @@ def show_one(
         title=title,
         parallel=parallel,
         backend="unreal",
-        executable=pt_unreal.editor_cmd_exe(),
-        project=pt_unreal.PROJECT,
+        executable=pt_unreal.game_executable(),
+        project=pt_unreal.game_project(),
         extra_args=extra,
     )
     seconds = time.perf_counter() - start
@@ -139,7 +139,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--interactive", action="store_true", help="a window, no pictures"
     )
+    parser.add_argument(
+        "--exe", type=Path, help="a packaged PoolToolUE.exe instead of the project"
+    )
     args = parser.parse_args(argv)
+    if args.exe is not None:
+        pt_unreal.use_packaged_game(args.exe)
     width, height = (int(v) for v in args.res.lower().split("x"))
     out_dir = pt_unreal.SCREENSHOT_DIR / args.tag
 

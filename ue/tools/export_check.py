@@ -77,7 +77,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--size", default="480x300", help="WIDTHxHEIGHT")
     parser.add_argument("--fps", type=float, default=30.0)
     parser.add_argument("--tag", default="export_check")
+    parser.add_argument(
+        "--exe", type=Path, help="a packaged PoolToolUE.exe instead of the project"
+    )
     args = parser.parse_args(argv)
+    if args.exe is not None:
+        pt_unreal.use_packaged_game(args.exe)
     width, height = (int(v) for v in args.size.lower().split("x"))
     out_dir = pt_unreal.SCREENSHOT_DIR / args.tag
     shutil.rmtree(out_dir, ignore_errors=True)
@@ -108,8 +113,8 @@ def main(argv: list[str] | None = None) -> int:
                 fmt,
                 size=(width, height),
                 fps=args.fps,
-                executable=pt_unreal.editor_cmd_exe(),
-                project=pt_unreal.PROJECT,
+                executable=pt_unreal.game_executable(),
+                project=pt_unreal.game_project(),
                 extra_args=["-NoLiveCoding", f"-abslog={log}"],
             )
             seconds = time.perf_counter() - start
