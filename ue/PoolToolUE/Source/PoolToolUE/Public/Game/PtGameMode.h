@@ -1,5 +1,14 @@
-// Owner: C9 (game flow). Stub by B1; the class name is frozen (Config/DefaultEngine.ini makes
-// it the global default game mode). Its default classes: APtPlayerController (C8), no pawn.
+// Owner: C9 (game flow). B1 wrote the stub; the class name is frozen (Config/DefaultEngine.ini
+// makes it the global default game mode). Its default classes: APtPlayerController (C8), no
+// pawn.
+//
+// StartPlay hands the world to the game flow (UPtGameFlowSubsystem::BeginFlow) with the
+// link of UPtLinkSubsystem, in every mode (-PtMode=game|viewer|export). Game mode then shows
+// the main menu and pauses when the window loses focus. Two exceptions:
+//   -PtDemo=<Area> of another package in game mode: the flow stays off, so that demo's
+//     scene is not covered by the main menu (ue_port/WAVE_C.md, section 7);
+//   -PtDemo=Game: a game starts at once without the menu (the type from -PtGameType=, else
+//     the user settings), and "[Game] demo ready" is logged at its first aim.
 
 #pragma once
 
@@ -15,4 +24,7 @@ class POOLTOOLUE_API APtGameMode : public AGameModeBase
 
 public:
 	APtGameMode();
+
+	// AGameModeBase
+	virtual void StartPlay() override;
 };
