@@ -1,6 +1,7 @@
 # Building and running
 
-From a fresh clone to a running game and a packaged game on Windows. Paths are written as
+From a fresh clone to a running game and a packaged game on Windows (for macOS, which is not
+supported yet, see [`MACOS.md`](MACOS.md)). Paths are written as
 placeholders: `<repo>` is your clone, `<UE_ROOT>` the folder that holds `Engine\` (Unreal Engine
 5.8, by default `C:\Program Files\Epic Games\UE_5.8`). Commands are PowerShell, run from
 `<repo>` unless said otherwise.
