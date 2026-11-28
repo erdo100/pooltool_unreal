@@ -82,8 +82,14 @@ namespace PtExportStandInDetail
 		const double MaxY = bBox ? Box.XMax * Cm : SurfaceY + 15.0;
 		const double Top = bBox && Box.Top > 0.0 ? Box.Top * Cm : 4.0;
 
-		const FLinearColor Cloth = Geometry.Carom.IsSet() ? Geometry.Carom->Cloth.ToLinearColor() : FLinearColor(0.02f, 0.16f, 0.24f);
-		const FLinearColor Rail = Geometry.Carom.IsSet() ? Geometry.Carom->Rail.ToLinearColor() : FLinearColor(0.16f, 0.07f, 0.03f);
+		// A5's carom colours are design values (sRGB, as in the mockups): convert them to linear light.
+		auto FromSrgb = [](const FPtRgb& Rgb)
+		{
+			return FLinearColor(FColor(static_cast<uint8>(FMath::Clamp(Rgb.R, 0.0, 1.0) * 255.0 + 0.5),
+				static_cast<uint8>(FMath::Clamp(Rgb.G, 0.0, 1.0) * 255.0 + 0.5), static_cast<uint8>(FMath::Clamp(Rgb.B, 0.0, 1.0) * 255.0 + 0.5)));
+		};
+		const FLinearColor Cloth = Geometry.Carom.IsSet() ? FromSrgb(Geometry.Carom->Cloth) : FLinearColor(0.02f, 0.16f, 0.24f);
+		const FLinearColor Rail = Geometry.Carom.IsSet() ? FromSrgb(Geometry.Carom->Rail) : FLinearColor(0.16f, 0.07f, 0.03f);
 
 		AddBox(Table, FVector(0.0, 0.0, -3.0), FVector(SurfaceX, SurfaceY, 0.0), Cloth, 0.9f);
 		// Rails around the playing surface up to the rail top, and the body below.
