@@ -21,14 +21,15 @@ threads at once fails on pooltool's circular imports.)
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import logging
 import math
 import os
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Final
+from typing import Any, Final, TypeVar
 
 import numpy as np
 
@@ -56,6 +57,13 @@ from ptserver.server import Connection, Message, Server
 from ptserver.trajectory import DEFAULT_DT, encode_shot, shot_header
 
 log = logging.getLogger("ptserver.game")
+
+T = TypeVar("T")
+
+AFTER_LOST_SHOT: Final = "after_lost_shot"
+"""``server.state`` key of an ``async`` callable run under the game lock after a
+``shoot`` whose connection closed during its simulation has finished it (sessions save
+the game there)."""
 
 DT: Final = DEFAULT_DT
 """Sample spacing of the trajectory frames this server sends, in seconds."""
@@ -548,7 +556,17 @@ async def _handle_shoot(conn: Connection, msg: Message) -> None:
     async with _lock(conn.server):
         match = current_match(conn.server)
         stroke = match.check_stroke(msg.data)
-        played = await asyncio.to_thread(match.play, stroke)
+        try:
+            played = await _finish_even_if_cancelled(
+                asyncio.to_thread(match.play, stroke)
+            )
+        except asyncio.CancelledError:
+            # Still under the game lock: whoever comes next sees the shot saved.
+            after = conn.server.state.get(AFTER_LOST_SHOT)
+            if after is not None:
+                with contextlib.suppress(Exception):
+                    await after()
+            raise
         await conn.reply(msg, P.make(P.MsgType.SHOT, **played.header), [played.frame])
         played.timing["sent"] = time.perf_counter() - received
         _log_shot(match, played)
@@ -562,6 +580,24 @@ async def _handle_replay(conn: Connection, msg: Message) -> None:
         header, shot = match.replay(index)
         frame = await asyncio.to_thread(encode_shot, shot, DT)
         await conn.reply(msg, P.make(P.MsgType.SHOT, **header), [frame])
+
+
+async def _finish_even_if_cancelled(work: Coroutine[Any, Any, T]) -> T:
+    """Await ``work``; when the caller is cancelled meanwhile, wait for it all the same
+
+    A worker thread cannot be stopped: ``Match.play`` goes on changing the match (system,
+    shots, ruleset) after its connection closed. The caller holds the game lock, and must
+    keep it until the thread is done, or a resume or the next ``shoot`` would read or play
+    the match while the thread changes it. The cancellation is passed on afterwards.
+    """
+    task = asyncio.ensure_future(work)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        log.info("the connection went away during a simulation; finishing it first")
+        with contextlib.suppress(Exception):
+            await task
+        raise
 
 
 def _lock(server: Server) -> asyncio.Lock:
@@ -782,6 +818,7 @@ def _semicircle(table: Table) -> tuple[float, float, float]:
 
 
 __all__ = [
+    "AFTER_LOST_SHOT",
     "DEFAULT_PLAYERS",
     "DT",
     "HEAD_STRING",

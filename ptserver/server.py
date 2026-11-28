@@ -21,6 +21,7 @@ import importlib
 import itertools
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -33,6 +34,7 @@ from collections.abc import (
     Sequence,
 )
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 from typing import Any, TypeVar, final
 
 from websockets.asyncio.server import ServerConnection, serve
@@ -158,7 +160,7 @@ class Connection:
         await self.send(data, binaries)
 
     async def send_error(self, code: str, message: str, re: int | None = None) -> None:
-        await self.send(P.error(code, message, re))
+        await self.send(P.error(code, scrub_paths(message), re))
 
     async def request(
         self,
@@ -354,6 +356,7 @@ class Server:
             max_size=P.MAX_MESSAGE_BYTES,
             compression=None,
             ping_interval=None,
+            process_request=_refuse_browsers,
         )
         self.port = int(self._ws_server.sockets[0].getsockname()[1])
         if self._warmup is None:
@@ -515,9 +518,16 @@ async def _hello(conn: Connection, msg: Message) -> None:
             P.ErrorCode.NOT_ALLOWED,
             f"this server runs in mode '{conn.server.mode}', not '{mode}'",
         )
+    # Every field is checked and the welcome built before the connection counts as greeted:
+    # a hello that fails here leaves it as it was, so the client may say hello again.
+    client = P.optional(msg.data, "client", str, "")
     conn.mode = mode
-    conn.client = P.optional(msg.data, "client", str, "")
-    welcome = conn.server._welcome(conn)
+    try:
+        welcome = conn.server._welcome(conn)
+    except BaseException:
+        conn.mode = None
+        raise
+    conn.client = client
     conn._owes_ready = not welcome["ready"]
     await conn.reply(msg, P.make(P.MsgType.WELCOME, **welcome))
     conn.welcomed.set()
@@ -551,6 +561,59 @@ def _pooltool_version() -> str:
         return version("pooltool-billiards")
     except PackageNotFoundError:
         return "unknown"
+
+
+def is_browser_origin(origin: str | None) -> bool:
+    """Whether an ``Origin`` header comes from a web page
+
+    Browsers send ``Origin`` with every WebSocket handshake, as ``scheme://host[:port]``
+    or ``null``, and a page cannot leave it out; CORS does not apply to WebSockets, so
+    binding to 127.0.0.1 alone lets any page the user opens reach this server. Unreal's
+    client sends no scheme (libwebsockets puts the bare address there) and Python clients
+    send none at all.
+
+    Unreal's libwebsockets client, though, sends ``http://127.0.0.1``, which a page served
+    from that address would send too; so Unreal also sends
+    :data:`ptserver.protocol.CLIENT_HEADER`, which no page can (:func:`_refuse_browsers`).
+    """
+    if origin is None:
+        return False
+    value = origin.strip().lower()
+    return value == "null" or "://" in value
+
+
+def _refuse_browsers(connection: ServerConnection, request: Any) -> Any:
+    """``process_request`` of :func:`serve`: answer 403 to a handshake from a web page
+
+    A handshake with a browser's ``Origin`` passes only with the client header Unreal
+    sends: the browser's WebSocket API cannot add headers to a handshake.
+    """
+    origin = request.headers.get("Origin")
+    if is_browser_origin(origin) and request.headers.get(P.CLIENT_HEADER) is None:
+        log.warning("refused a WebSocket handshake from a web page (Origin %r)", origin)
+        return connection.respond(403, "ptserver serves the local Unreal game only\n")
+    return None
+
+
+def _home_variants() -> list[str]:
+    home = os.path.expanduser("~")
+    if not home or home == "~":
+        return []
+    variants = {home, home.replace("\\", "/"), home.replace("\\", "\\\\")}
+    return sorted((v for v in variants if len(v) > 3), key=len, reverse=True)
+
+
+def scrub_paths(message: str) -> str:
+    """``message`` without the user's home folder (it names the user): ``~`` instead
+
+    Error messages go to the client; the full text stays in the server's log.
+    """
+    for home in _home_variants():
+        if sys.platform == "win32":
+            message = re.sub(re.escape(home), "~", message, flags=re.IGNORECASE)
+        else:
+            message = message.replace(home, "~")
+    return message
 
 
 @final
@@ -617,6 +680,38 @@ def limit_blas_threads() -> None:
     """
     for name in BLAS_THREAD_VARIABLES:
         os.environ.setdefault(name, "1")
+
+
+CONFIG_DIR_ENV = "POOLTOOL_CONFIG_DIR"
+"""Where pooltool keeps its settings (``pooltool/config/paths.py``)."""
+
+
+def default_config_dir() -> Path:
+    """The game server's own pooltool settings folder, next to its saved games
+
+    ``%LOCALAPPDATA%/pooltool_unreal/pooltool_config`` on Windows, else
+    ``$XDG_DATA_HOME/pooltool_unreal/pooltool_config``.
+    """
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return base / "pooltool_unreal" / "pooltool_config"
+
+
+def isolate_pooltool_config() -> str:
+    """Give pooltool a settings folder of its own unless the caller chose one
+
+    Without it pooltool uses the shared ``~/.config/pooltool``: Match creates the default
+    resolver on every game and moves a ``resolver.yaml`` of another version aside, so the
+    game and another pooltool on the machine would overwrite each other's physics
+    settings, and the game's physics would follow a user's personal resolver. Takes
+    effect only before pooltool is imported, so :func:`main` calls it first. Returns the
+    folder in use.
+    """
+    if not os.environ.get(CONFIG_DIR_ENV):
+        os.environ[CONFIG_DIR_ENV] = str(default_config_dir())
+    return os.environ[CONFIG_DIR_ENV]
 
 
 def check_numba_cache_dir() -> str | None:
@@ -700,6 +795,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     started = _main_started = time.perf_counter()
     limit_blas_threads()
     args = _parse_args(argv)
+    if "pooltool.config.paths" in sys.modules:
+        # Too late to choose the folder (a script imported pooltool first): say so.
+        log.warning(
+            "pooltool was imported before ptserver.main; its settings folder stays"
+        )
+    else:
+        isolate_pooltool_config()
     if args.numba_cache_dir:
         os.environ["NUMBA_CACHE_DIR"] = args.numba_cache_dir
     if args.session_dir is not None:
@@ -759,8 +861,12 @@ __all__ = [
     "Server",
     "WelcomeFields",
     "check_numba_cache_dir",
+    "default_config_dir",
     "install_handlers",
+    "is_browser_origin",
+    "isolate_pooltool_config",
     "limit_blas_threads",
     "main",
+    "scrub_paths",
     "serve_in_background",
 ]

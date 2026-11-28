@@ -27,6 +27,11 @@ public:
 	virtual void SendBinary(TConstArrayView<uint8> Data) override;
 	virtual void Close() override;
 
+	/** Tests (wave E): feed one raw chunk as the engine's socket does, without a socket. */
+	void ReceiveRawForTests(const void* Data, SIZE_T Size, SIZE_T BytesRemaining) { HandleRawMessage(Data, Size, BytesRemaining); }
+	/** Tests: a smaller limit than PtProtocol::MaxMessageBytes, so a test need not allocate 256 MB. */
+	void SetMaxMessageBytesForTests(int64 Bytes) { MaxMessageBytes = Bytes; }
+
 private:
 	void HandleConnected();
 	void HandleConnectionError(const FString& Error);
@@ -38,4 +43,5 @@ private:
 	/** The frame being received. */
 	TArray<uint8> Partial;
 	bool bEnded = false;
+	int64 MaxMessageBytes = 0;
 };

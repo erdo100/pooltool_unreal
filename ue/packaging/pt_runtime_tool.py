@@ -28,7 +28,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "app"
 # Must not be importable from the bundle.
-FORBIDDEN = ["panda3d", "direct", "pytest", "ruff", "pyright", "IPython", "jupyter", "matplotlib"]
+FORBIDDEN = [
+    "panda3d",
+    "direct",
+    "pytest",
+    "ruff",
+    "pyright",
+    "IPython",
+    "jupyter",
+    "matplotlib",
+]
 
 
 def default_numba_dir() -> str:
@@ -38,7 +47,9 @@ def default_numba_dir() -> str:
 class Server:
     """``python -m ptserver --once`` as a child of this process."""
 
-    def __init__(self, numba_dir: str, session_dir: str, log_file: str, extra: list[str]) -> None:
+    def __init__(
+        self, numba_dir: str, session_dir: str, log_file: str, extra: list[str]
+    ) -> None:
         env = dict(os.environ)
         env["PYTHONNOUSERSITE"] = "1"
         env.pop("PYTHONPATH", None)
@@ -94,7 +105,9 @@ class Client:
         from websockets.sync.client import connect
 
         # connect() is a context manager in recent websockets: enter it by hand.
-        self._connection = connect(f"ws://127.0.0.1:{port}", compression=None, max_size=2**28)
+        self._connection = connect(
+            f"ws://127.0.0.1:{port}", compression=None, max_size=2**28
+        )
         self.socket = self._connection.__enter__()
         self.next_id = 1
 
@@ -133,10 +146,15 @@ class Client:
         self._connection.__exit__(None, None, None)
 
 
-def check_imports() -> list[str]:
+def check_imports(work: Path) -> list[str]:
     """What must not be in the bundle, and what must load, tested in a fresh interpreter."""
     problems = []
-    env = {**os.environ, "PYTHONNOUSERSITE": "1"}
+    # `import pooltool` creates its settings folder: never the shared ~/.config/pooltool.
+    env = {
+        **os.environ,
+        "PYTHONNOUSERSITE": "1",
+        "POOLTOOL_CONFIG_DIR": str(work / "pooltool_config"),
+    }
     env.pop("PYTHONPATH", None)
     code = (
         "import importlib.util, sys\n"
@@ -149,7 +167,13 @@ def check_imports() -> list[str]:
         "print(pooltool.__version__, ptserver.__version__)\n"
     )
     result = subprocess.run(
-        [sys.executable, "-c", code], cwd=str(APP), env=env, capture_output=True, text=True, timeout=300
+        [sys.executable, "-c", code],
+        cwd=str(APP),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
     )
     if result.returncode != 0:
         return [f"import failed: {result.stderr.strip().splitlines()[-1:]}"]
@@ -163,19 +187,30 @@ def check_imports() -> list[str]:
 
 
 def check(args: argparse.Namespace) -> int:
-    problems = check_imports()
     work = Path(args.work_dir)
     work.mkdir(parents=True, exist_ok=True)
-    server = Server(args.numba_cache_dir, str(work / "sessions"), str(work / "ptserver.log"), [])
+    problems = check_imports(work)
+    server = Server(
+        args.numba_cache_dir, str(work / "sessions"), str(work / "ptserver.log"), []
+    )
     print(f"check: PTSERVER_PORT={server.port} after {server.port_seconds:.2f} s")
     client = Client(server.port)
     try:
-        answer = client.request({"type": "hello", "protocol": 1, "mode": "game", "client": "pt_runtime_tool"})[-1]
+        answer = client.request(
+            {
+                "type": "hello",
+                "protocol": 1,
+                "mode": "game",
+                "client": "pt_runtime_tool",
+            }
+        )[-1]
         if answer.get("type") != "welcome":
             problems.append(f"hello answered {answer.get('type')}")
         else:
             game_types = answer["game_types"]
-            print(f"check: welcome from pooltool {answer['pooltool_version']}, ready={answer['ready']}, {game_types}")
+            print(
+                f"check: welcome from pooltool {answer['pooltool_version']}, ready={answer['ready']}, {game_types}"
+            )
             if len(answer.get("table_geometries", {})) < 4:
                 problems.append("welcome lists fewer than 4 table geometries")
             for game_type in game_types:
@@ -183,7 +218,9 @@ def check(args: argparse.Namespace) -> int:
                 if state.get("type") != "state":
                     problems.append(f"new_game {game_type}: {state}")
                     continue
-                shot = client.request({"type": "shoot", "V0": 2.5, "phi": 30, "theta": 0, "a": 0, "b": 0})
+                shot = client.request(
+                    {"type": "shoot", "V0": 2.5, "phi": 30, "theta": 0, "a": 0, "b": 0}
+                )
                 kinds = [m["type"] for m in shot if isinstance(m, dict)]
                 if "shot" not in kinds or not any(isinstance(m, bytes) for m in shot):
                     problems.append(f"shoot {game_type}: answered {kinds}")
@@ -205,20 +242,33 @@ def check(args: argparse.Namespace) -> int:
 def warm(args: argparse.Namespace) -> int:
     work = Path(args.work_dir)
     work.mkdir(parents=True, exist_ok=True)
-    server = Server(args.numba_cache_dir, str(work / "sessions"), str(work / "ptserver.log"), [])
+    server = Server(
+        args.numba_cache_dir, str(work / "sessions"), str(work / "ptserver.log"), []
+    )
     client = Client(server.port)
     try:
-        answer = client.request({"type": "hello", "protocol": 1, "mode": "game", "client": "pt_runtime_tool warm"})[-1]
+        answer = client.request(
+            {
+                "type": "hello",
+                "protocol": 1,
+                "mode": "game",
+                "client": "pt_runtime_tool warm",
+            }
+        )[-1]
         if answer.get("type") != "welcome":
             print(f"FAIL: hello answered {answer}")
             return 1
         if not answer["ready"] and client.wait_for("ready", args.timeout) is None:
-            print(f"FAIL: no ready within {args.timeout} s (see {work / 'ptserver.log'})")
+            print(
+                f"FAIL: no ready within {args.timeout} s (see {work / 'ptserver.log'})"
+            )
             return 1
     finally:
         client.close()
     server.stop()
-    print(f"warm: numba cache {args.numba_cache_dir} filled in {time.perf_counter() - server.started:.1f} s")
+    print(
+        f"warm: numba cache {args.numba_cache_dir} filled in {time.perf_counter() - server.started:.1f} s"
+    )
     return 0
 
 
@@ -226,8 +276,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("command", choices=["check", "warm"])
     parser.add_argument("--numba-cache-dir", default=default_numba_dir())
-    parser.add_argument("--work-dir", default=str(Path(os.environ.get("TEMP", ".")) / "pt_runtime_tool"))
-    parser.add_argument("--timeout", type=float, default=300, help="seconds to wait for the warm-up")
+    parser.add_argument(
+        "--work-dir", default=str(Path(os.environ.get("TEMP", ".")) / "pt_runtime_tool")
+    )
+    parser.add_argument(
+        "--timeout", type=float, default=300, help="seconds to wait for the warm-up"
+    )
     args = parser.parse_args()
     return {"check": check, "warm": warm}[args.command](args)
 

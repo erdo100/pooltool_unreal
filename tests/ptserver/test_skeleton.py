@@ -119,6 +119,127 @@ def test_protocol_and_mode_mismatch(background: BackgroundServer):
         assert error["code"] == P.ErrorCode.NOT_ALLOWED
 
 
+def test_a_failed_hello_leaves_the_connection_ungreeted(background: BackgroundServer):
+    """E2.7: a hello with a bad field is an error and changes nothing: game requests stay
+    refused, and a correct hello afterwards is welcomed."""
+    with connect(background.url) as ws:
+        _send(ws, P.make(P.MsgType.HELLO, id=1, protocol=1, mode=P.Mode.GAME, client=5))
+        assert _receive(ws)["code"] == P.ErrorCode.INVALID_FIELD
+        _send(ws, P.make(P.MsgType.NEW_GAME, id=2, game_type="NINEBALL"))
+        refused = _receive(ws)
+        assert refused["code"] == P.ErrorCode.NOT_ALLOWED and refused["re"] == 2
+        assert _hello(ws)["type"] == P.MsgType.WELCOME
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://evil.example",
+        "https://localhost:8080",
+        "null",
+        "file://",
+        "http://127.0.0.1",  # a page served from the user's own machine
+    ],
+)
+def test_a_web_page_cannot_connect(background: BackgroundServer, origin: str):
+    """E2.1: browsers send Origin on every WebSocket handshake and apply no CORS to it"""
+    from websockets.exceptions import InvalidStatus
+
+    with (
+        pytest.raises(InvalidStatus) as refused,
+        connect(background.url, origin=origin),  # type: ignore[arg-type]
+    ):
+        pass
+    assert refused.value.response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("origin", "headers"),
+    [
+        (None, None),  # Python's websockets: no Origin at all
+        ("http://127.0.0.1", {P.CLIENT_HEADER: "PoolToolUE"}),  # Unreal's libwebsockets
+    ],
+)
+def test_unreal_and_scripts_still_connect(
+    background: BackgroundServer, origin: str | None, headers: dict[str, str] | None
+):
+    with connect(
+        background.url,
+        origin=origin,  # type: ignore[arg-type]
+        additional_headers=headers,
+    ) as ws:
+        assert _hello(ws)["type"] == P.MsgType.WELCOME
+
+
+def test_error_messages_do_not_name_the_users_home(monkeypatch: pytest.MonkeyPatch):
+    from ptserver.server import scrub_paths
+
+    home = str(Path.home())
+    assert home not in scrub_paths(f"no file {home}{'/'}x.json")
+    assert scrub_paths(f"cannot read {Path.home() / 'a' / 'b.msgpack'}").startswith(
+        "cannot read ~"
+    )
+    assert scrub_paths("nothing to hide") == "nothing to hide"
+
+
+def test_the_server_gets_a_pooltool_config_of_its_own(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """E2.2: never the shared ~/.config/pooltool; a folder the caller chose wins"""
+    from ptserver import server as S
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.delenv(S.CONFIG_DIR_ENV, raising=False)
+    chosen = S.isolate_pooltool_config()
+    assert Path(chosen) == tmp_path / "pooltool_unreal" / "pooltool_config"
+    assert ".config" not in Path(chosen).parts
+    monkeypatch.setenv(S.CONFIG_DIR_ENV, "")  # empty counts as unset
+    assert Path(S.isolate_pooltool_config()) == Path(chosen)
+    monkeypatch.setenv(S.CONFIG_DIR_ENV, str(tmp_path / "mine"))
+    assert S.isolate_pooltool_config() == str(tmp_path / "mine")
+
+
+def test_python_m_ptserver_isolates_pooltools_config(tmp_path: Path):
+    """The packaged game's interpreter runs no sitecustomize: main() sets the folder
+    before pooltool is imported, and an empty POOLTOOL_CONFIG_DIR is not the cwd"""
+    import os
+
+    env = {
+        **os.environ,
+        "PYTHONNOUSERSITE": "1",
+        "PYTHONPATH": str(REPO),
+        "LOCALAPPDATA": str(tmp_path / "local"),
+        "XDG_DATA_HOME": str(tmp_path / "local"),
+        "POOLTOOL_CONFIG_DIR": "",
+    }
+    code = (
+        "import sys\n"
+        "from ptserver import server\n"
+        "server.limit_blas_threads()\n"
+        "server.isolate_pooltool_config()\n"
+        "import pooltool.config.paths as paths\n"
+        "print(paths.CONFIG_DIR)\n"
+    )
+    work = tmp_path / "cwd"
+    work.mkdir()
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert (
+        Path(done.stdout.strip())
+        == tmp_path / "local" / "pooltool_unreal" / "pooltool_config"
+    )
+    assert not (work / "physics").exists()
+
+
 def test_ready_follows_the_warm_up():
     release = threading.Event()
     with serve_in_background(

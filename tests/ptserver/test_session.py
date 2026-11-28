@@ -339,7 +339,7 @@ def test_a_placement_before_the_first_shot_survives(sessions: Path):
         a.hello()
         state = a.new_game("EIGHTBALL", enforce_rules=True)
         table = state["table"]
-        # The last placement of the cue ball counts; an earlier one is dropped.
+        # Every placement is journaled in its order; the last one is where the ball is.
         for x in (0.4, 0.5):
             ack = a.request(P.MsgType.PLACE_CUE_BALL, pos=[x, 0.3 * table["l"] - 0.1])
             assert ack["ok"] is True
@@ -347,7 +347,10 @@ def test_a_placement_before_the_first_shot_survives(sessions: Path):
     document = json.loads(
         (sessions / session / S.SESSION_FILE).read_text(encoding="utf-8")
     )
-    assert [op["pos"] for op in document["ops"]] == [[0.5, 0.3 * table["l"] - 0.1]]
+    assert [op["pos"] for op in document["ops"]] == [
+        [0.4, 0.3 * table["l"] - 0.1],
+        [0.5, 0.3 * table["l"] - 0.1],
+    ]
     with serve_in_background(P.Mode.GAME) as second, connected(second.url) as b:
         b.hello(session=session)
         resumed = b.receive()
@@ -367,7 +370,7 @@ def test_a_rejected_placement_is_not_journaled(client: Client, sessions: Path):
     assert document["ops"] == []
 
 
-def test_calls_replace_each_other_in_the_journal():
+def test_calls_replace_each_other_in_the_journal_placements_do_not():
     session = S.Session(id="x", game={})
     session.note_call(0, "1", "lt")
     session.note_call(0, "2", "rb")
@@ -377,8 +380,91 @@ def test_calls_replace_each_other_in_the_journal():
     assert session.ops == [
         {"op": "call", "shot": 0, "ball": "2", "pocket": "rb"},
         {"op": "call", "shot": 1, "ball": "3", "pocket": "lt"},
+        {"op": "place", "shot": 0, "ball": "cue", "pos": [0.1, 0.2]},
         {"op": "place", "shot": 0, "ball": "cue", "pos": [0.3, 0.4]},
     ]
+
+
+def test_placements_of_two_balls_onto_each_others_spots_resume(sessions: Path):
+    """E2.3: ball 2 leaves C, ball 1 takes C, ball 2 moves again. Replaying only the last
+    placement of each ball would put ball 1 onto C while ball 2 is still there."""
+    with serve_in_background(P.Mode.GAME) as first, connected(first.url) as a:
+        a.hello()
+        state = a.new_game("NINEBALL", enforce_rules=False)
+        session = state["session"]
+        one, two = pos_of(state, "1"), pos_of(state, "2")
+        table = state["table"]
+        free = (table["w"] / 2, table["l"] * 0.2)
+        other = (table["w"] / 2, table["l"] * 0.3)
+        for ball, pos in (("2", free), ("1", two), ("2", other)):
+            ack = a.request(P.MsgType.PLACE_CUE_BALL, ball=ball, pos=list(pos))
+            assert ack["ok"] is True, (ball, pos, ack)
+        assert one != two
+    with serve_in_background(P.Mode.GAME) as second, connected(second.url) as b:
+        welcome = b.hello(session=session)
+        assert welcome["resumed"] is True
+        resumed = b.receive()
+        assert resumed["type"] == P.MsgType.STATE
+        assert pos_of(resumed, "1") == pytest.approx(two)
+        assert pos_of(resumed, "2") == pytest.approx(other)
+
+
+def test_a_shot_file_the_journal_does_not_know_is_written_again(sessions: Path):
+    """E2.4: a shot file written before session.json failed to update; the resumed game
+    plays that shot again, differently, and the file must follow the journal."""
+    with serve_in_background(P.Mode.GAME) as first, connected(first.url) as a:
+        a.hello()
+        played = play_three(a)
+        session = played["session"]
+    folder = sessions / session
+    document = json.loads((folder / S.SESSION_FILE).read_text(encoding="utf-8"))
+    # As if shot 1's file was written and session.json still named one stroke.
+    assert len(document["strokes"]) == 2
+    document["strokes"] = document["strokes"][:1]
+    (folder / S.SESSION_FILE).write_text(json.dumps(document), encoding="utf-8")
+    stale = (folder / "shot_00001.msgpack").read_bytes()
+    with serve_in_background(P.Mode.GAME) as second, connected(second.url) as b:
+        b.hello(session=session)
+        state = b.receive()
+        assert state["shot_number"] == 1
+        shoot_on(b, state, {"V0": 1.0, "phi": 12.0})
+    assert (folder / "shot_00001.msgpack").read_bytes() != stale
+    assert len(S.load_history(sessions, session)) == 2
+
+
+def test_a_shot_cut_off_by_its_connection_finishes_before_anyone_reads_the_game(
+    background: BackgroundServer, sessions: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """E2.5: the simulation thread cannot be stopped; the game lock waits for it, and
+    the shot is saved, so a client that comes back sees the game after the shot."""
+    original = Match.play
+
+    def slow_play(self: Match, stroke: Any) -> Any:
+        time.sleep(0.5)  # long enough for the connection to close meanwhile
+        return original(self, stroke)
+
+    monkeypatch.setattr(Match, "play", slow_play)
+    with connected(background.url) as a:
+        a.hello()
+        state = a.new_game("THREECUSHION")
+        session = state["session"]
+        a.send(P.MsgType.SHOOT, **drift_any(state), theta=0.0, a=0.0, b=0.0)
+        time.sleep(0.1)  # the server has started the simulation
+    with connected(background.url) as b:
+        welcome = b.hello(session=session)
+        assert welcome["resumed"] is True
+        resumed = b.receive()
+        assert resumed["shot_number"] == 1
+    document = json.loads(
+        (sessions / session / S.SESSION_FILE).read_text(encoding="utf-8")
+    )
+    assert len(document["strokes"]) == 1
+    assert (sessions / session / "shot_00000.msgpack").is_file()
+
+
+def drift_any(state: dict[str, Any]) -> dict[str, Any]:
+    """A slow stroke of the state's cue ball"""
+    return {"V0": 0.3, "phi": 90.0, "cue_ball": state["cue_ball"]}
 
 
 def test_resume_in_the_same_server_keeps_the_game(background: BackgroundServer):

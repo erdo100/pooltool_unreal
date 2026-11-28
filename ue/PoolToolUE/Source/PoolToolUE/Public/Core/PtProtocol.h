@@ -34,6 +34,12 @@ namespace PtProtocol
 	inline constexpr const TCHAR* Host = TEXT("127.0.0.1");
 	/** python -m ptserver prints one stdout line: this prefix and the port. */
 	inline constexpr const TCHAR* PortLinePrefix = TEXT("PTSERVER_PORT=");
+	/**
+	 * Wave E: a header of the WebSocket handshake. The engine's client sends the Origin
+	 * http://127.0.0.1 like a browser page on that address would; ptserver refuses browser
+	 * origins (CONTRACT.md 2) unless this header is there, which no page can add.
+	 */
+	inline constexpr const TCHAR* ClientHeader = TEXT("X-PtServer-Client");
 
 	/**
 	 * Frames of an export (CONTRACT.md 3.3, render_frames): frame i shows t = i / fps,

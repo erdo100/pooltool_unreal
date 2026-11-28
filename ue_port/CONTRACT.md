@@ -67,6 +67,20 @@ Python code follows pooltool's checks: `ruff format`, `ruff check`, `pyright`
   install time (C10).
 - `--session-dir DIR` sets `POOLTOOL_SESSION_DIR`, the folder of saved games (section
   3.3, "Sessions"); an empty value switches saving off.
+- **pooltool's settings folder** (wave E): unless `POOLTOOL_CONFIG_DIR` is set (and not
+  empty), `python -m ptserver` sets it to `%LOCALAPPDATA%\pooltool_unreal\pooltool_config`
+  (`~/.local/share/pooltool_unreal/pooltool_config` elsewhere) before pooltool is
+  imported, so the server never shares `~/.config/pooltool` with another pooltool on the
+  machine (pooltool moves a `resolver.yaml` of another version aside and writes its
+  own). The checkout's venv sets it to the checkout's `.pooltool_config`.
+- **Web pages are refused** (wave E): binding to 127.0.0.1 does not keep out a page in
+  the user's browser (CORS does not apply to WebSockets), and browsers always send an
+  `Origin` header. A handshake whose `Origin` is `null` or has a scheme (`http://...`) is
+  answered with HTTP 403 unless it carries the header `X-PtServer-Client` (any value),
+  which a page cannot add to a WebSocket handshake. Unreal's libwebsockets client sends
+  `Origin: http://127.0.0.1` and that header (`PtProtocol::ClientHeader`); Python clients
+  send no `Origin`; both connect. Error messages name `~` instead of the user's home
+  folder.
 - SIGINT, SIGTERM and (Windows) Ctrl+Break stop a game server cleanly: the session is
   written once more, connections close, the exit code is 0.
 - Unreal's command line: `-PtServer=ws://127.0.0.1:<port> -PtMode=game|viewer|export`.
@@ -304,12 +318,15 @@ a legal target or not on the table. A call adds a `log` line.
 | `cue_ball` | `BallId` or null, optional | `null` or absent: the state's `cue_ball`. |
 
 Answer: `shot` with one trajectory frame, then a `state` event with the position
-for the next shot. The fields are checked first: a malformed request is
-`invalid_field` even while a call is missing; a `cue_ball` that may not be struck
-(not in `cueable`) or is off the table is `invalid_field`, an unknown one `not_found`.
-Then `error` `not_allowed` before `new_game`, after `game_over`, or while a required
-call is missing. If `simulate` or the ruleset fails, the answer is `internal` and the
-game is exactly as before the request, so the same shot can be sent again.
+for the next shot. The checks, in this order (wave E: the text follows ptserver):
+`not_allowed` before `new_game`; then the stroke's fields, so a malformed `V0`, `phi`,
+`theta`, `a` or `b` is `invalid_field` even while a call is missing; then `not_allowed`
+after `game_over` or while a required call is missing; then the `cue_ball`: unknown is
+`not_found`, one that may not be struck (not in `cueable`) or is off the table is
+`invalid_field`. If `simulate` or the ruleset fails, the answer is `internal` and the
+game is exactly as before the request, so the same shot can be sent again. If the
+connection closes while the shot is simulated, the server finishes and saves it before
+it answers anything else (a resume then reports it in `shot_number`).
 
 **`shot`** (P → U, answer to `shoot` or `replay`): `ShotHeader` fields, plus
 
@@ -378,8 +395,10 @@ elsewhere). Sessions are never deleted by the server.
 To resume after a lost connection or a restarted server, Unreal sends `hello` with
 `session`. The server rebuilds the game by replaying the saved strokes from the saved
 rack (one simulation per shot played) and checks the last shot against its file. The
-answer is `welcome` with `table`, `session` and `resumed: true`, then (after `ready`,
-if not yet ready) a `state` event with `table`, `session` and `resumed: true`. If the
+answer is `welcome` with `table`, `session` and `resumed: true`, then at once a `state`
+event with `table`, `session` and `resumed: true`; if the welcome said `ready: false`,
+`ready` follows later (wave E: the text follows ptserver, which sends the resumed state
+before the warm-up ends; Unreal accepts both orders). If the
 server already runs that session, nothing is rebuilt. Errors, after which the
 connection stays open for a plain `hello`: `invalid_field` for a bad id, `not_found`
 for an unknown session (or when saving is off), `internal` for a damaged one.

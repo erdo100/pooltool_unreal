@@ -19,7 +19,9 @@ void FPtWebSocketTransport::Open(const FString& Url)
 	Partial.Reset();
 	// No subprotocol: ptserver offers none. No extensions: the engine's libwebsockets
 	// context registers none, so permessage-deflate is never negotiated (CONTRACT.md 2).
-	Socket = FWebSocketsModule::Get().CreateWebSocket(Url, FString());
+	// The client header tells ptserver that this is not a web page (PtProtocol::ClientHeader).
+	const TMap<FString, FString> Headers = {{PtProtocol::ClientHeader, TEXT("PoolToolUE")}};
+	Socket = FWebSocketsModule::Get().CreateWebSocket(Url, FString(), Headers);
 	Socket->SetTextMessageMemoryLimit(static_cast<uint64>(PtProtocol::MaxMessageBytes));
 	Socket->OnConnected().AddRaw(this, &FPtWebSocketTransport::HandleConnected);
 	Socket->OnConnectionError().AddRaw(this, &FPtWebSocketTransport::HandleConnectionError);
@@ -111,11 +113,14 @@ void FPtWebSocketTransport::HandleRawMessage(const void* Data, SIZE_T Size, SIZE
 	}
 	if (Size > 0)
 	{
-		if (static_cast<int64>(Partial.Num()) + static_cast<int64>(Size) > PtProtocol::MaxMessageBytes)
+		const int64 Limit = MaxMessageBytes > 0 ? MaxMessageBytes : PtProtocol::MaxMessageBytes;
+		if (static_cast<int64>(Partial.Num()) + static_cast<int64>(Size) > Limit)
 		{
-			UE_LOG(LogPoolTool, Error, TEXT("[Link] a message exceeds %lld bytes; closing the connection"), PtProtocol::MaxMessageBytes);
+			UE_LOG(LogPoolTool, Error, TEXT("[Link] a message exceeds %lld bytes; closing the connection"), Limit);
 			const TFunction<void(const FString&)> Closed = OnClosed;
 			Close();
+			bEnded = true; // also without a socket (Close returns at once then)
+			Partial.Empty();
 			if (Closed)
 			{
 				Closed(TEXT("a message was too large"));

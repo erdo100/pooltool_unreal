@@ -74,6 +74,7 @@ from pooltool.objects.table.collection import TableName
 from pooltool.system.datatypes import MultiSystem, System
 from ptserver import protocol as P
 from ptserver.game import (
+    AFTER_LOST_SHOT,
     DT,
     Match,
     Stroke,
@@ -140,13 +141,13 @@ class Session:
         )
 
     def note_place(self, shot: int, ball: str, pos: list[float]) -> None:
-        """Remember a hand placement; a later one of the same ball before the same
-        shot replaces it (a placement does not depend on where the ball was)"""
-        self.ops = [
-            op
-            for op in self.ops
-            if not (op["op"] == "place" and op["shot"] == shot and op["ball"] == ball)
-        ]
+        """Remember a hand placement, after every earlier one
+
+        Each is kept in its order: a resume replays them through
+        :meth:`~ptserver.game.Match.place_cue_ball`, which checks overlaps again, so
+        dropping an earlier placement of the same ball could make a later placement of
+        another ball onto the spot it left fail on replay (the journal stays small).
+        """
         self.ops.append({"op": "place", "shot": shot, "ball": ball, "pos": pos})
 
     def note_call(self, shot: int, ball: str, pocket: str) -> None:
@@ -335,8 +336,10 @@ def load_match(root: Path, session_id: str) -> tuple[Session, Match]:
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
+        # The folder stays in the log: it names the user, and the client cannot use it.
+        log.info("no session '%s' in %s", session_id, root)
         raise P.ProtocolError(
-            P.ErrorCode.NOT_FOUND, f"no session '{session_id}' in {root}"
+            P.ErrorCode.NOT_FOUND, f"no session '{session_id}' on this server"
         ) from exc
     except (OSError, ValueError) as exc:
         raise _damaged(session_id, f"cannot read {SESSION_FILE}: {exc}") from exc
@@ -385,7 +388,9 @@ def _rebuild(
         id=session_id,
         game=game,
         ops=ops,
-        saved_shots=_count_shot_files(root / session_id),
+        # Shot files are written before session.json, so after a failed write there may be
+        # a file for a shot the journal does not have; the next save rewrites it.
+        saved_shots=min(_count_shot_files(root / session_id), len(strokes)),
         created=float(document["created"]),
     )
     _verify_last_shot(root / session_id, match)
@@ -493,6 +498,11 @@ def install(server: Server) -> None:
         if existing is not None:
             server.register(message_type, wrap(server, existing), replace=True)
     server.register(P.MsgType.REPLAY, _handle_replay, replace=True)
+
+    async def save_lost_shot() -> None:
+        await save(server)
+
+    server.state[AFTER_LOST_SHOT] = save_lost_shot
     _install_shutdown(server)
 
 
@@ -660,6 +670,8 @@ def _wrap_shoot(server: Server, inner: Handler) -> Handler:
             async with _intercepting(conn, hook):
                 await inner(conn, msg)
         except (P.ProtocolError, ConnectionClosed, asyncio.CancelledError):
+            # A cancelled shoot (its connection went away) was saved by the game handler
+            # under the game lock, once its simulation finished (AFTER_LOST_SHOT).
             raise
         except Exception:
             if snapshot is not None and not answered:
@@ -699,7 +711,11 @@ def _install_shutdown(server: Server) -> None:
         return port
 
     async def save_and_stop() -> None:
-        await save(server)
+        # Under the game lock: a shoot whose connection closed still finishes its
+        # simulation (game._finish_even_if_cancelled), and the session must be written
+        # after it, not halfway through its changes.
+        async with game_lock(server):
+            await save(server)
         await stop()
 
     server.start = start_and_listen_for_signals  # type: ignore[method-assign]

@@ -26,6 +26,10 @@ HOST: Final = "127.0.0.1"
 PORT_LINE_PREFIX: Final = "PTSERVER_PORT="
 """``python -m ptserver`` prints exactly one stdout line: this prefix and the port."""
 
+CLIENT_HEADER: Final = "X-PtServer-Client"
+"""A handshake header Unreal sends (wave E): a web page cannot add headers to a WebSocket
+handshake, so a browser-like ``Origin`` is accepted only with it (CONTRACT.md 2)."""
+
 MAX_MESSAGE_BYTES: Final = 256 * 1024 * 1024
 """Largest WebSocket message either side must accept (an RGB 4K frame is 25 MB)."""
 
@@ -262,6 +266,7 @@ def _is_count(value: Any) -> bool:
 
 __all__ = [
     "BINARY_FOLLOWS",
+    "CLIENT_HEADER",
     "ERROR_CODES",
     "HOST",
     "ID",
