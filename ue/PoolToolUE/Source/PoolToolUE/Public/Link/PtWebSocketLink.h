@@ -171,6 +171,8 @@ private:
 	void OpenTransport(const FString& Url);
 	void RetireTransport();
 	void StopServer(double GraceSeconds);
+	/** Disconnect without the status change: transport, server, step, pending requests. */
+	void TearDown(double GraceSeconds);
 	void SendHello();
 	void AttemptFailed(const FString& Code, const FString& Message);
 	void Fail(const FString& Code, const FString& Message);

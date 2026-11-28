@@ -35,6 +35,19 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FPtOnPhaseChanged, EPtGamePhase /*Old*/, EP
 DECLARE_MULTICAST_DELEGATE_OneParam(FPtOnGameState, const FPtState& /*State*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FPtOnShotPlayed, const FPtShotData& /*Shot*/);
 
+/** How an autoplay ended (wave E): bFinished once it ended, bOk when it played its shots or the game ended. */
+struct FPtAutoplayResult
+{
+	bool bFinished = false;
+	bool bOk = false;
+	int32 ShotsPlayed = 0;
+	int32 Fouls = 0;
+	int32 Placements = 0;
+	int32 Calls = 0;
+	int32 Picks = 0;
+	FString Why;
+};
+
 UCLASS()
 class POOLTOOLUE_API UPtGameFlowSubsystem : public UWorldSubsystem
 {
@@ -122,6 +135,12 @@ public:
 
 	/** Whether an autoplay runs. */
 	bool IsAutoplaying() const { return bAutoplay; }
+
+	/** How the last autoplay ended (wave E). */
+	const FPtAutoplayResult& GetAutoplayResult() const { return AutoplayResult; }
+
+	/** Tests: one step of the autoplay's ticker (which runs on the core ticker in the game). */
+	void TickAutoplayForTests(float DeltaSeconds) { AutoplayTick(DeltaSeconds); }
 
 	// USubsystem
 	virtual void Deinitialize() override;
@@ -315,4 +334,5 @@ private:
 	double AutoplayStartSeconds = 0.0;
 	FTSTicker::FDelegateHandle AutoplayHandle;
 	FDelegateHandle AutoplayShotHandle;
+	FPtAutoplayResult AutoplayResult;
 };

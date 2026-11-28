@@ -111,6 +111,12 @@ public:
 	/** Every shoot request received, in order. */
 	const TArray<FPtShoot>& GetShootRequests() const { return ShootRequests; }
 
+	/** Set the server's movable balls (unset: every ball, as in free play) and send a state. */
+	void SetMovable(const TOptional<TArray<FString>>& Movable);
+
+	/** The game as the mock server has it now (unset before new_game); balls placed by place_cue_ball included. */
+	const TOptional<FPtState>& GetServerState() const { return ServerState; }
+
 private:
 	bool Tick(float DeltaTime);
 	void Queue(TFunction<void()> Action);

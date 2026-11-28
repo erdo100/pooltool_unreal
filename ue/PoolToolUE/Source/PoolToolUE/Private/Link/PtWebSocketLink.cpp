@@ -168,7 +168,14 @@ uint32 FPtWebSocketLink::GetServerProcessId() const
 void FPtWebSocketLink::Connect(const FPtLinkOptions& InOptions)
 {
 	PtLinkDetail::FCallScope Scope(CallDepth);
-	if (Status != EPtLinkStatus::Disconnected || Step != EStep::Idle || Transport.IsValid() || Server.IsValid())
+	if (Status == EPtLinkStatus::Failed || Status == EPtLinkStatus::Disconnected)
+	{
+		// A link that already ended goes straight to Connecting: a Disconnected event here
+		// would tell a listener that the new connection ended before it began (E1.3: the
+		// game flow abandoned the game it had just started on a failed link).
+		TearDown(0.0);
+	}
+	else if (Step != EStep::Idle || Transport.IsValid() || Server.IsValid() || Status != EPtLinkStatus::Disconnected)
 	{
 		Disconnect();
 	}
@@ -434,16 +441,20 @@ void FPtWebSocketLink::Disconnect()
 		return;
 	}
 	UE_LOG(LogPoolTool, Log, TEXT("[Link] disconnecting"));
-	const double Grace = StopGraceSeconds();
+	TearDown(StopGraceSeconds());
+	SetStatus(EPtLinkStatus::Disconnected);
+}
+
+void FPtWebSocketLink::TearDown(double GraceSeconds)
+{
 	RetireTransport();
-	StopServer(Grace);
+	StopServer(GraceSeconds);
 	Step = EStep::Idle;
 	bRecovering = false;
 	FailAllPending(PtLinkError::Disconnected, TEXT("the link was disconnected"));
 	ServerRequests.Reset();
 	HeldRequests.Reset();
 	Welcome.Reset();
-	SetStatus(EPtLinkStatus::Disconnected);
 }
 
 void FPtWebSocketLink::FailAllPending(const FString& Code, const FString& Message)

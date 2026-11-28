@@ -11,6 +11,7 @@
 #include "Engine/GameInstance.h"
 #include "Link/PtLinkSubsystem.h"
 #include "Link/PtServerProcess.h"
+#include "Link/PtWebSocketTransport.h"
 #include "Mock/PtMockLink.h"
 
 using namespace PtLinkTest;
@@ -519,6 +520,23 @@ bool FPtLinkFailuresTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("cannot start: no event inside Connect"), H.Events.Num() == 0);
 		H.Link->Flush();
 		TestTrue(TEXT("cannot start: events"), H.Events == TArray<FString>{TEXT("status:1"), TEXT("status:4"), TEXT("error:not_connected")});
+
+		// Connect again on the failed link (C9's StartGame after the server died): straight to
+		// Connecting, with no Disconnected in between (E1.3), and on to Connected.
+		H.Net->bFailStart = false;
+		H.Statuses.Reset();
+		H.Link->Connect(H.Options);
+		H.Link->Flush();
+		TestTrue(TEXT("again after failed: Connecting only"), H.Statuses == TArray<EPtLinkStatus>{EPtLinkStatus::Connecting});
+		H.Link->Disconnect();
+		H.Link->Flush();
+		H.Statuses.Reset();
+		if (H.ConnectThrough(*this, true)) // from Disconnected, the same
+		{
+			H.Link->Flush();
+			TestTrue(TEXT("after disconnect: Connecting, Connected"),
+				H.Statuses == TArray<EPtLinkStatus>{EPtLinkStatus::Connecting, EPtLinkStatus::Connected});
+		}
 	}
 	{
 		// Protocol mismatch.
@@ -613,6 +631,62 @@ bool FPtLinkSubsystemTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the old link was disconnected"), Mock->GetStatus(), EPtLinkStatus::Disconnected);
 	TestTrue(TEXT("no subsystem without a world"), UPtLinkSubsystem::Get(Subsystem) == nullptr);
 	TestTrue(TEXT("none for null"), UPtLinkSubsystem::Get(nullptr) == nullptr);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPtLinkTransportChunksTest, "PoolToolUE.Link.Transport.Chunks", PtTestFlags)
+
+bool FPtLinkTransportChunksTest::RunTest(const FString& Parameters)
+{
+	// Wave E (E3.3): the engine hands a frame over in chunks of up to 64 KB with the bytes still
+	// to come; the transport joins them into one message. Only the real-server tests reached
+	// this before, and they are skipped without Python.
+	AddExpectedMessagePlain(TEXT("[Link] a message exceeds 1000 bytes"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+	TArray<uint8> Message;
+	Message.SetNumUninitialized(150000);
+	for (int32 Index = 0; Index < Message.Num(); ++Index)
+	{
+		Message[Index] = static_cast<uint8>((Index * 131) ^ (Index >> 7));
+	}
+	{
+		FPtWebSocketTransport Transport;
+		TArray<TArray<uint8>> Received;
+		Transport.OnMessage = [&Received](TArray<uint8>&& Bytes) { Received.Add(MoveTemp(Bytes)); };
+		const uint8* Data = Message.GetData();
+		Transport.ReceiveRawForTests(Data, 65536, Message.Num() - 65536);
+		Transport.ReceiveRawForTests(Data + 65536, 65536, Message.Num() - 131072);
+		TestEqual(TEXT("nothing before the last chunk"), Received.Num(), 0);
+		Transport.ReceiveRawForTests(Data + 131072, Message.Num() - 131072, 0);
+		if (TestEqual(TEXT("one message from three chunks"), Received.Num(), 1))
+		{
+			TestTrue(TEXT("byte for byte"), Received[0] == Message);
+		}
+
+		// A frame that ends with an empty chunk, then a short one in one chunk.
+		Transport.ReceiveRawForTests(Data, 100, 1);
+		Transport.ReceiveRawForTests(nullptr, 0, 0);
+		Transport.ReceiveRawForTests(Data + 100, 7, 0);
+		if (TestEqual(TEXT("two more messages"), Received.Num(), 3))
+		{
+			TestTrue(TEXT("ended by the empty chunk"), Received[1] == TArray<uint8>(Data, 100));
+			TestTrue(TEXT("the next one starts fresh"), Received[2] == TArray<uint8>(Data + 100, 7));
+		}
+	}
+	{
+		// Larger than the limit: the connection closes and says why.
+		FPtWebSocketTransport Transport;
+		Transport.SetMaxMessageBytesForTests(1000);
+		int32 Messages = 0;
+		FString Why;
+		Transport.OnMessage = [&Messages](TArray<uint8>&&) { ++Messages; };
+		Transport.OnClosed = [&Why](const FString& Reason) { Why = Reason; };
+		Transport.ReceiveRawForTests(Message.GetData(), 600, 401);
+		Transport.ReceiveRawForTests(Message.GetData() + 600, 401, 0);
+		TestEqual(TEXT("too large: no message"), Messages, 0);
+		TestTrue(TEXT("too large: closed with the reason"), Why.Contains(TEXT("too large")));
+		Transport.ReceiveRawForTests(Message.GetData(), 10, 0);
+		TestEqual(TEXT("nothing after the close"), Messages, 0);
+	}
 	return true;
 }
 

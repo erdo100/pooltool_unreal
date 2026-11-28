@@ -11,6 +11,7 @@
 #include "BallInHand/PtBallInHandSubsystem.h"
 #include "CallShot/PtCallShotSubsystem.h"
 #include "Camera/PtCameraSubsystem.h"
+#include "Core/PtUnits.h"
 #include "Cue/PtCueActor.h"
 #include "Cue/PtCueSubsystem.h"
 #include "Engine/World.h"
@@ -23,6 +24,7 @@
 #include "Menu/PtMenuSubsystem.h"
 #include "Mock/PtMockLink.h"
 #include "Playback/PtPlaybackSubsystem.h"
+#include "Table/PtBallActor.h"
 #include "Table/PtTableSubsystem.h"
 
 namespace PtFlowTest
@@ -151,15 +153,16 @@ namespace PtFlowTest
 		}
 	};
 
-	/** A spot for the cue ball that touches no other ball, inside the cushions. */
-	FPtVec2 FreeSpot(const FPtState& State)
+	/** A spot for the cue ball that touches no other ball, inside the cushions (bFromFar: searched from the far end). */
+	FPtVec2 FreeSpot(const FPtState& State, bool bFromFar = false)
 	{
 		const double W = State.Table.IsSet() ? State.Table->W : 1.0;
 		const double L = State.Table.IsSet() ? State.Table->L : 2.0;
 		const FPtBall* CueBall = State.Balls.FindByPredicate([&State](const FPtBall& Ball) { return Ball.Id == State.CueBall; });
 		const double R = CueBall != nullptr ? CueBall->Radius : State.BallRadius;
-		for (int32 IY = 1; IY < 20; ++IY)
+		for (int32 Row = 1; Row < 20; ++Row)
 		{
+			const int32 IY = bFromFar ? 20 - Row : Row;
 			for (int32 IX = 1; IX < 10; ++IX)
 			{
 				const double X = W * IX / 10.0;
@@ -204,6 +207,67 @@ namespace PtFlowTest
 		Request.Players = TArray<FPtPlayer>{Ann, Ben};
 		Request.bEnforceRules = true;
 		return Request;
+	}
+
+	/** Where a ball's actor is, in pooltool metres on the table (zero if there is none). */
+	FPtVec2 ActorSpot(const FHarness& H, const FString& Id)
+	{
+		const APtBallActor* Ball = H.Tables->FindBall(Id);
+		if (Ball == nullptr)
+		{
+			return FPtVec2{0.0, 0.0};
+		}
+		return PtUnits::ToPooltoolTablePoint(Ball->GetActorLocation());
+	}
+
+	/** The spot of a ball in the flow's state (zero if there is none). */
+	FPtVec2 StateSpot(const FPtState& State, const FString& Id)
+	{
+		const FPtBall* Ball = State.Balls.FindByPredicate([&Id](const FPtBall& Entry) { return Entry.Id == Id; });
+		return Ball != nullptr ? FPtVec2{Ball->Pos.X, Ball->Pos.Y} : FPtVec2{0.0, 0.0};
+	}
+
+	bool SameSpot(const FPtVec2& A, const FPtVec2& B)
+	{
+		return FMath::Abs(A.X - B.X) < 1e-6 && FMath::Abs(A.Y - B.Y) < 1e-6; // 1e-6 m = 1e-4 cm
+	}
+
+	FString SpotText(const FPtVec2& P)
+	{
+		return FString::Printf(TEXT("(%.5f, %.5f)"), P.X, P.Y);
+	}
+
+	/** Start a game, foul with the first shot (ball in hand anywhere), and stop in BallInHand with C11 active. */
+	bool ReachBallInHand(FAutomationTestBase& Test, FHarness& H, const FString& GameType)
+	{
+		H.BallInHand->SetLink(H.Link);
+		H.CallShot->SetLinkForTests(H.Link);
+		H.Flow->StartGame(MakeRequest(GameType));
+		H.Flush();
+		if (!Test.TestEqual(TEXT("started"), Name(H.Phase()), Name(EPtGamePhase::Aiming)))
+		{
+			return false;
+		}
+		H.Link->ScriptNextShot(false, TEXT("the cue ball was pocketed"));
+		H.Input->OnShootRequested.Broadcast(H.Stroke(4.0, 200.0));
+		H.Mock().SetBallInHand(PtProtocol::BallInHand::Anywhere);
+		H.FlushShot();
+		H.Input->OnNextShot.Broadcast();
+		return Test.TestEqual(TEXT("ball in hand after the foul"), Name(H.Phase()), Name(EPtGamePhase::BallInHand)) &&
+			Test.TestTrue(TEXT("C11 active"), H.BallInHand->IsActive());
+	}
+
+	/** Place the ball in hand through C11 near Wanted; returns where C11 sent it. Leaves the answer queued unless bFlush. */
+	FPtVec2 PlaceThroughC11(FHarness& H, const FPtVec2& Wanted, bool bFlush = true)
+	{
+		H.BallInHand->MoveTo(PtUnits::ToUnrealLocation(Wanted, 0.0));
+		const FPtVec2 Spot = H.BallInHand->GetPosition();
+		H.BallInHand->Confirm();
+		if (bFlush)
+		{
+			H.Flush();
+		}
+		return Spot;
 	}
 }
 
@@ -634,6 +698,7 @@ bool FPtGameFlowErrorsTest::RunTest(const FString& Parameters)
 		PT_EXPECT_PHASE(H, EPtGamePhase::Menu, TEXT("new_game failed"));
 		TestTrue(TEXT("main menu open"), H.Menu->IsMenuOpen());
 		TestTrue(TEXT("reason kept"), H.Flow->GetMessage().Contains(TEXT("could not start")));
+		TestTrue(TEXT("the main menu shows why"), H.Menu->GetNotice().Contains(TEXT("could not start")));
 
 		// A shot the server cannot simulate: back to aiming, same position, a message.
 		H.Flow->StartGame(MakeRequest(TEXT("SNOOKER")));
@@ -673,6 +738,7 @@ bool FPtGameFlowErrorsTest::RunTest(const FString& Parameters)
 		H.Flush();
 		PT_EXPECT_PHASE(H, EPtGamePhase::Menu, TEXT("resume failed"));
 		TestTrue(TEXT("reason kept"), H.Flow->GetMessage().Contains(TEXT("could not be resumed")));
+		TestTrue(TEXT("the main menu shows why"), H.Menu->GetNotice().Contains(TEXT("could not be resumed")));
 		TestNull(TEXT("table cleared"), H.Tables->GetTable());
 
 		// A game started on a closed link connects it first.
@@ -693,6 +759,7 @@ bool FPtGameFlowErrorsTest::RunTest(const FString& Parameters)
 		H.Link->Disconnect();
 		H.Flush();
 		PT_EXPECT_PHASE(H, EPtGamePhase::Menu, TEXT("link closed"));
+		TestTrue(TEXT("the main menu shows why"), H.Menu->GetNotice().Contains(TEXT("link to the server was closed")));
 	}
 	return true;
 }
@@ -733,6 +800,392 @@ bool FPtGameFlowModesTest::RunTest(const FString& Parameters)
 	const APtGameMode* GameMode = GetDefault<APtGameMode>();
 	TestTrue(TEXT("player controller"), GameMode->PlayerControllerClass == APtPlayerController::StaticClass());
 	TestTrue(TEXT("no pawn"), GameMode->DefaultPawnClass == nullptr);
+	return true;
+}
+
+// -------------------------------------------------------------------------------------------
+// Wave E: a placement through C11 stays where the server has it (E1.1, E3.1).
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPtGameFlowPlacementKeptTest, "PoolToolUE.Game.PlacementKept", PtTestFlags)
+
+bool FPtGameFlowPlacementKeptTest::RunTest(const FString& Parameters)
+{
+	using namespace PtFlowTest;
+	FHarness H;
+	if (!ReachBallInHand(*this, H, TEXT("NINEBALL")))
+	{
+		return false;
+	}
+	const FString CueId = H.State().CueBall;
+	const FPtVec2 Before = StateSpot(H.State(), CueId);
+	const FPtVec2 Spot = PlaceThroughC11(H, FreeSpot(H.State()));
+	PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("placed"));
+	TestFalse(TEXT("the spot differs from where the ball was"), SameSpot(Spot, Before));
+	TestTrue(TEXT("the flow's state has the placed spot ") + SpotText(StateSpot(H.State(), CueId)), SameSpot(StateSpot(H.State(), CueId), Spot));
+	TestTrue(TEXT("the actor is at the placed spot"), SameSpot(ActorSpot(H, CueId), Spot));
+
+	// (a) A replay from aiming, then back to the game's position.
+	H.Input->OnPreviousShot.Broadcast();
+	PT_REQUIRE_PHASE(H, EPtGamePhase::Shooting, TEXT("replay requested"));
+	H.Flush();
+	PT_REQUIRE_PHASE(H, EPtGamePhase::Watching, TEXT("replay plays"));
+	TestTrue(TEXT("replay ends"), H.TickUntilWatched());
+	PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("after the replay"));
+	TestTrue(TEXT("after the replay the actor is at the placed spot ") + SpotText(ActorSpot(H, CueId)), SameSpot(ActorSpot(H, CueId), Spot));
+	TestTrue(TEXT("after the replay the state is at the placed spot"), SameSpot(StateSpot(H.State(), CueId), Spot));
+
+	// (b) g and its release without a click: the ball stays.
+	H.Input->OnRequestBallInHand.Broadcast();
+	PT_REQUIRE_PHASE(H, EPtGamePhase::BallInHand, TEXT("g"));
+	TestTrue(TEXT("C11 starts from the placed spot"), SameSpot(ActorSpot(H, CueId), Spot));
+	H.Input->OnRequestLeave.Broadcast();
+	PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("g released"));
+	TestTrue(TEXT("after g the actor is at the placed spot ") + SpotText(ActorSpot(H, CueId)), SameSpot(ActorSpot(H, CueId), Spot));
+
+	// The shot leaves from where the server has the ball, and the cue is posed there.
+	const TOptional<FPtState>& Server = H.Mock().GetServerState();
+	TestTrue(TEXT("the server has the placed spot"), Server.IsSet() && SameSpot(StateSpot(Server.GetValue(), CueId), Spot));
+	if (const APtCueActor* Cue = H.Cue->GetCue())
+	{
+		const APtBallActor* Ball = H.Tables->FindBall(CueId);
+		const double Gap = Ball != nullptr ? FVector::Dist(Cue->GetTipLocation(), Ball->GetActorLocation()) : -1.0;
+		TestTrue(FString::Printf(TEXT("the cue tip is at the placed ball (%.2f cm from its centre)"), Gap),
+			Ball != nullptr && Gap > 0.5 * Ball->GetRadiusCm() && Gap < 2.5 * Ball->GetRadiusCm());
+	}
+	H.Input->OnShootRequested.Broadcast(H.Stroke(2.0, 90.0));
+	TestEqual(TEXT("shot sent"), H.NumShootRequests(), 2);
+	return true;
+}
+
+// -------------------------------------------------------------------------------------------
+// Wave E: C8's wave D events through C9 (E3.5): g, c held and released, Esc, a, scrubbing, the cue.
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPtGameFlowHoldKeysTest, "PoolToolUE.Game.HoldKeys", PtTestFlags)
+
+bool FPtGameFlowHoldKeysTest::RunTest(const FString& Parameters)
+{
+	using namespace PtFlowTest;
+	{
+		FHarness H;
+		if (!ReachBallInHand(*this, H, TEXT("EIGHTBALL")))
+		{
+			return false;
+		}
+		const FString CueId = H.State().CueBall;
+		const FPtVec2 First = PlaceThroughC11(H, FreeSpot(H.State()));
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("placed"));
+
+		// g in Aim again, released: back to aiming.
+		H.Input->OnRequestBallInHand.Broadcast();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::BallInHand, TEXT("g"));
+		H.Input->OnRequestLeave.Broadcast();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("g released"));
+
+		// g released while the placement is in flight: its answer decides.
+		H.Input->OnRequestBallInHand.Broadcast();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::BallInHand, TEXT("g again"));
+		const FPtVec2 Second = PlaceThroughC11(H, FreeSpot(H.State(), true), false);
+		TestTrue(TEXT("C11 waits for the answer"), H.BallInHand->GetStage() == EPtBallInHandStage::Waiting);
+		H.Input->OnRequestLeave.Broadcast();
+		PT_EXPECT_PHASE(H, EPtGamePhase::BallInHand, TEXT("released while placing"));
+		H.Flush();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("the answer came"));
+		TestFalse(TEXT("a new spot"), SameSpot(First, Second));
+		TestTrue(TEXT("the ball at the new spot"), SameSpot(ActorSpot(H, CueId), Second));
+		TestTrue(TEXT("the state at the new spot"), SameSpot(StateSpot(H.State(), CueId), Second));
+
+		// Esc in ball in hand with the ball on the table: played where it lies, nothing sent.
+		H.Input->OnRequestBallInHand.Broadcast();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::BallInHand, TEXT("g for Esc"));
+		H.Input->OnCancel.Broadcast();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("Esc in ball in hand"));
+		TestEqual(TEXT("Esc sends nothing"), H.Mock().NumPending(), 0);
+		TestTrue(TEXT("the ball stays"), SameSpot(ActorSpot(H, CueId), Second));
+
+		// c while a call is in flight (E1.4): the call's answer decides, and the HUD's call is the server's.
+		H.Mock().SetCallShotRequired(true);
+		H.Flush();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::CallShot, TEXT("call required"));
+		auto Call = [&H](int32 TargetIndex) -> FString
+		{
+			const FPtState& State = H.State();
+			const FString Ball = State.LegalTargets.IsValidIndex(TargetIndex) ? State.LegalTargets[TargetIndex] : FString();
+			const FPtBall* Target = State.Balls.FindByPredicate([&Ball](const FPtBall& Entry) { return Entry.Id == Ball; });
+			if (Target == nullptr || !State.Table.IsSet() || State.Table->Pockets.Num() == 0)
+			{
+				return FString();
+			}
+			H.CallShot->HoverAt(PtUnits::ToUnrealLocation(FPtVec2{Target->Pos.X, Target->Pos.Y}, 0.0));
+			H.CallShot->Confirm();
+			const FPtPocket& Pocket = State.Table->Pockets[0];
+			H.CallShot->HoverAt(PtUnits::ToUnrealLocation(FPtVec2{Pocket.Center.X, Pocket.Center.Y}, 0.0));
+			H.CallShot->Confirm();
+			return Ball;
+		};
+		const FString FirstBall = Call(0);
+		TestTrue(TEXT("first call sent"), H.CallShot->GetStage() == EPtCallShotStage::Waiting);
+		H.Flush();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("called"));
+		TestEqual(TEXT("first call in the state"), H.State().BallCall.Get(FString()), FirstBall);
+		H.Input->OnRequestCallShot.Broadcast();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::CallShot, TEXT("c"));
+		const FString SecondBall = Call(H.State().LegalTargets.Num() > 1 ? 1 : 0);
+		TestTrue(TEXT("second call sent"), H.CallShot->GetStage() == EPtCallShotStage::Waiting);
+		H.Input->OnRequestLeave.Broadcast();
+		PT_EXPECT_PHASE(H, EPtGamePhase::CallShot, TEXT("c released while the call is in flight"));
+		H.Flush();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("the second call's answer"));
+		TestEqual(TEXT("the second call in the state"), H.State().BallCall.Get(FString()), SecondBall);
+		TestEqual(TEXT("the same call as the server's"), H.State().BallCall.Get(FString()),
+			H.Mock().GetServerState().IsSet() ? H.Mock().GetServerState()->BallCall.Get(FString()) : FString());
+
+		// The cue: drawn back, hidden and shown as C8 says.
+		H.Input->OnStrokeDraw.Broadcast(10.0);
+		TestNearlyEqual(TEXT("drawn back 10 cm"), H.Cue->GetCue() != nullptr ? H.Cue->GetCue()->GetStrokeOffset() : -1.0, 0.10, 1e-9);
+		H.Input->OnCueVisibilityChanged.Broadcast(false);
+		TestTrue(TEXT("cue hidden"), H.IsCueHidden());
+		H.Input->OnCueVisibilityChanged.Broadcast(true);
+		TestFalse(TEXT("cue shown"), H.IsCueHidden());
+
+		// Watching: scrub, then a ends the playback and the next state applies.
+		const int32 ShotNumber = H.State().ShotNumber;
+		H.Input->OnShootRequested.Broadcast(H.Stroke(3.0, 80.0));
+		H.FlushShot();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Watching, TEXT("watching"));
+		const double Start = H.Playback->GetTime();
+		H.Input->OnScrub.Broadcast(0.5);
+		TestNearlyEqual(TEXT("scrubbed forward"), H.Playback->GetTime(), FMath::Min(Start + 0.5, H.Playback->GetEndTime()), 1e-9);
+		H.Input->OnScrub.Broadcast(-100.0);
+		TestEqual(TEXT("scrubbed to the start"), H.Playback->GetTime(), 0.0);
+		H.Input->OnRequestAim.Broadcast();
+		TestTrue(TEXT("a leaves watching"), H.Phase() != EPtGamePhase::Watching);
+		TestEqual(TEXT("the next state applied"), H.State().ShotNumber, ShotNumber + 1);
+	}
+	{
+		// The game's cue collision setting reaches C4.
+		FHarness H;
+		FPtNewGame Request = MakeRequest(TEXT("THREECUSHION"));
+		Request.bCueCollision = false;
+		H.Flow->StartGame(Request);
+		H.Flush();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("started without cue collision"));
+		TestFalse(TEXT("C4: cue collision off"), H.Cue->IsCueCollisionEnabled());
+	}
+	return true;
+}
+
+// -------------------------------------------------------------------------------------------
+// Wave E: free play (enforce_rules false) through C9 (E3.9).
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPtGameFlowFreePlayTest, "PoolToolUE.Game.FreePlay", PtTestFlags)
+
+bool FPtGameFlowFreePlayTest::RunTest(const FString& Parameters)
+{
+	using namespace PtFlowTest;
+	FHarness H;
+	H.BallInHand->SetLink(H.Link);
+	// Free play's states (test_free_play_moves_and_strikes_any_ball): ball in hand anywhere,
+	// every ball movable (null) and every ball cueable (null), at every turn.
+	H.Link->SetStateFilter([](FPtState& State)
+	{
+		State.BallInHand = PtProtocol::BallInHand::Anywhere;
+		State.Movable.Reset();
+		State.Cueable.Reset();
+	});
+	FPtNewGame Request = MakeRequest(TEXT("NINEBALL"));
+	Request.bEnforceRules = false;
+	H.Flow->StartGame(Request);
+	H.Mock().SetBallInHand(PtProtocol::BallInHand::Anywhere);
+	H.Mock().SetMovable(TOptional<TArray<FString>>());
+	H.Flush();
+	PT_REQUIRE_PHASE(H, EPtGamePhase::BallInHand, TEXT("free play starts with every ball in hand"));
+	TestTrue(TEXT("C11: pick a ball first"), H.BallInHand->GetStage() == EPtBallInHandStage::Pick);
+
+	// Pick a ball other than the cue ball, then place it.
+	const FPtState& State = H.State();
+	const FPtBall* Other = State.Balls.FindByPredicate([&State](const FPtBall& Ball) { return Ball.Id != State.CueBall && Ball.bOnTable; });
+	if (!TestNotNull(TEXT("another ball"), Other))
+	{
+		return false;
+	}
+	const FString OtherId = Other->Id;
+	H.BallInHand->MoveTo(PtUnits::ToUnrealLocation(FPtVec2{Other->Pos.X, Other->Pos.Y}, 0.0));
+	TestEqual(TEXT("highlighted"), H.BallInHand->GetHighlightedBall(), OtherId);
+	H.BallInHand->Confirm();
+	TestEqual(TEXT("placing it"), H.BallInHand->GetBallId(), OtherId);
+	const FPtVec2 Spot = PlaceThroughC11(H, FreeSpot(H.State()));
+	TestTrue(TEXT("the server moved it"), H.Mock().GetServerState().IsSet() && SameSpot(StateSpot(H.Mock().GetServerState().GetValue(), OtherId), Spot));
+	// The design (wave E): one placement per g. After it the player aims; g moves the next ball.
+	PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("after one placement: aiming"));
+	TestTrue(TEXT("the flow knows where it is"), SameSpot(StateSpot(H.State(), OtherId), Spot));
+	H.Input->OnRequestBallInHand.Broadcast();
+	PT_REQUIRE_PHASE(H, EPtGamePhase::BallInHand, TEXT("g: another ball"));
+	TestTrue(TEXT("pick again"), H.BallInHand->GetStage() == EPtBallInHandStage::Pick);
+	H.Input->OnCancel.Broadcast();
+	PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("Esc: aiming"));
+
+	// Any ball may be struck: the stroke's ball goes to the server.
+	FPtStroke Stroke = H.Stroke(2.0, 45.0);
+	Stroke.CueBall = OtherId;
+	H.Flow->Shoot(Stroke);
+	TestEqual(TEXT("the chosen ball is struck"), H.NumShootRequests() > 0 ? H.Mock().GetShootRequests().Last().CueBall.Get(FString()) : FString(), OtherId);
+	H.FlushShot();
+	H.Input->OnNextShot.Broadcast();
+	PT_EXPECT_PHASE(H, EPtGamePhase::BallInHand, TEXT("the next turn: ball in hand again"));
+	return true;
+}
+
+// -------------------------------------------------------------------------------------------
+// Wave E: a lost link in the phases Game.Flow and Game.LostShot do not cover (E3.10).
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPtGameFlowLostLinkPhasesTest, "PoolToolUE.Game.LostLinkPhases", PtTestFlags)
+
+bool FPtGameFlowLostLinkPhasesTest::RunTest(const FString& Parameters)
+{
+	using namespace PtFlowTest;
+	ExpectWarning(*this, TEXT("[Game] Server: mock: connection lost"), 4);
+	ExpectWarning(*this, TEXT("[BallInHand] place_cue_ball failed"), 1);
+	auto Resume = [](FHarness& H)
+	{
+		FPtLinkOptions Options = H.Mock().GetOptions();
+		Options.Session = H.State().Session;
+		H.Link->Connect(Options);
+		H.Flush();
+	};
+	{
+		// (a) Watching: the shot came back, then the link is lost; the shot plays on, then the resume.
+		FHarness H;
+		H.Flow->StartGame(MakeRequest(TEXT("THREECUSHION")));
+		H.Flush();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("a: started"));
+		const int32 ShotNumber = H.State().ShotNumber;
+		H.Input->OnShootRequested.Broadcast(H.Stroke(3.0, 30.0));
+		H.FlushShot();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Watching, TEXT("a: watching"));
+		H.Mock().SimulateConnectionLoss();
+		H.Flush();
+		PT_EXPECT_PHASE(H, EPtGamePhase::Watching, TEXT("a: lost while watching, the shot plays on"));
+		TestTrue(TEXT("a: watched"), H.TickUntilWatched());
+		PT_EXPECT_PHASE(H, EPtGamePhase::Connecting, TEXT("a: waits for the resume"));
+		Resume(H);
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("a: resumed"));
+		TestEqual(TEXT("a: the shot counts"), H.State().ShotNumber, ShotNumber + 1);
+		for (const FPtBall& Ball : H.State().Balls)
+		{
+			if (Ball.bOnTable)
+			{
+				TestTrue(TEXT("a: C3 has the resumed position of ") + Ball.Id, SameSpot(ActorSpot(H, Ball.Id), FPtVec2{Ball.Pos.X, Ball.Pos.Y}));
+			}
+		}
+	}
+	{
+		// (b) Ball in hand with a placement in flight: back in ball in hand, the ball where the server has it.
+		FHarness H;
+		if (!ReachBallInHand(*this, H, TEXT("NINEBALL")))
+		{
+			return false;
+		}
+		const FString CueId = H.State().CueBall;
+		PlaceThroughC11(H, FreeSpot(H.State()), false);
+		H.Mock().SimulateConnectionLoss();
+		H.Flush();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Connecting, TEXT("b: lost while placing"));
+		Resume(H);
+		PT_REQUIRE_PHASE(H, EPtGamePhase::BallInHand, TEXT("b: resumed into ball in hand"));
+		TestTrue(TEXT("b: C11 active"), H.BallInHand->IsActive());
+		const TOptional<FPtState>& Server = H.Mock().GetServerState();
+		TestTrue(TEXT("b: the state is the server's"), Server.IsSet() && SameSpot(StateSpot(H.State(), CueId), StateSpot(Server.GetValue(), CueId)));
+	}
+	{
+		// (c) Paused while aiming, lost and resumed under the pause menu: resume goes back to aiming.
+		FHarness H;
+		H.Flow->StartGame(MakeRequest(TEXT("SNOOKER")));
+		H.Flush();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("c: started"));
+		H.Flow->SetPaused(true);
+		H.Mock().SimulateConnectionLoss();
+		H.Flush();
+		PT_EXPECT_PHASE(H, EPtGamePhase::Paused, TEXT("c: still paused"));
+		Resume(H);
+		PT_EXPECT_PHASE(H, EPtGamePhase::Paused, TEXT("c: resumed under the pause menu"));
+		H.Menu->OnResume.Broadcast();
+		PT_EXPECT_PHASE(H, EPtGamePhase::Aiming, TEXT("c: aiming, not connecting"));
+	}
+	{
+		// (d) Game over with a replay in flight: back to game over, not stuck in Shooting.
+		FHarness H;
+		H.Flow->StartGame(MakeRequest(TEXT("EIGHTBALL")));
+		H.Flush();
+		H.Link->ScriptNextShot(true, FString(), true, TEXT("Ann"));
+		H.Input->OnShootRequested.Broadcast(H.Stroke(5.0, 300.0));
+		H.FlushShot();
+		H.Input->OnNextShot.Broadcast();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::GameOver, TEXT("d: game over"));
+		H.Input->OnPreviousShot.Broadcast();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Shooting, TEXT("d: replay requested"));
+		H.Mock().SimulateConnectionLoss();
+		H.Flush();
+		PT_EXPECT_PHASE(H, EPtGamePhase::Connecting, TEXT("d: lost with the replay"));
+		Resume(H);
+		PT_EXPECT_PHASE(H, EPtGamePhase::GameOver, TEXT("d: game over again"));
+	}
+	return true;
+}
+
+// -------------------------------------------------------------------------------------------
+// Wave E: the autoplay ends with a result a tool can check (E3.2).
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPtGameFlowAutoplayTest, "PoolToolUE.Game.Autoplay", PtTestFlags)
+
+bool FPtGameFlowAutoplayTest::RunTest(const FString& Parameters)
+{
+	using namespace PtFlowTest;
+	AddExpectedMessagePlain(TEXT("[Game] autoplay failed: The link to the server was closed"), ELogVerbosity::Error,
+		EAutomationExpectedMessageFlags::Contains, 1);
+	ExpectWarning(*this, TEXT("[Game] The link to the server was closed"), 1);
+	auto Run = [](FHarness& H, int32 MaxTicks)
+	{
+		for (int32 Tick = 0; Tick < MaxTicks && H.Flow->IsAutoplaying(); ++Tick)
+		{
+			H.Flow->TickAutoplayForTests(0.25f);
+			H.Flush();
+			H.TestWorld.Tick(0.25f);
+		}
+	};
+	{
+		// Eight-ball from ball in hand with a call: the autoplay places, calls and shoots through C11, C12 and C8.
+		FHarness H;
+		H.BallInHand->SetLink(H.Link);
+		H.CallShot->SetLinkForTests(H.Link);
+		H.Flow->StartGame(MakeRequest(TEXT("EIGHTBALL")));
+		H.Flush();
+		H.Mock().SetBallInHand(PtProtocol::BallInHand::Anywhere);
+		H.Mock().SetCallShotRequired(true);
+		H.Flush();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::BallInHand, TEXT("ball in hand first"));
+		H.Flow->StartAutoplay(3, 0.25f, false);
+		Run(H, 2000);
+		const FPtAutoplayResult& Result = H.Flow->GetAutoplayResult();
+		TestTrue(TEXT("finished"), Result.bFinished);
+		TestTrue(TEXT("ok: ") + Result.Why, Result.bOk);
+		TestEqual(TEXT("three shots"), Result.ShotsPlayed, 3);
+		TestTrue(TEXT("a placement"), Result.Placements >= 1);
+		TestTrue(TEXT("a call"), Result.Calls >= 1);
+		TestEqual(TEXT("the shots reached the server"), H.NumShootRequests(), 3);
+	}
+	{
+		// The game is given up (the link closed): the autoplay fails, and says so.
+		FHarness H;
+		H.Flow->StartGame(MakeRequest(TEXT("NINEBALL")));
+		H.Flush();
+		H.Flow->StartAutoplay(3, 0.25f, false);
+		H.Link->Disconnect();
+		H.Flush();
+		const FPtAutoplayResult& Result = H.Flow->GetAutoplayResult();
+		TestTrue(TEXT("failed: finished"), Result.bFinished);
+		TestFalse(TEXT("failed: not ok"), Result.bOk);
+		TestEqual(TEXT("failed: no shot"), Result.ShotsPlayed, 0);
+	}
 	return true;
 }
 

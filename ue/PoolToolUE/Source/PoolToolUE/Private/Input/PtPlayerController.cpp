@@ -203,7 +203,9 @@ void APtPlayerController::ApplyCursor()
 	const bool bRelative = Input != nullptr && Input->WantsRelativeMouse();
 	const EPtInputMode Mode = Input != nullptr ? Input->GetInputMode() : EPtInputMode::None;
 	CurrentMouseCursor = Mode == EPtInputMode::BallInHand || Mode == EPtInputMode::CallShot ? EMouseCursor::Crosshairs : EMouseCursor::Default;
-	if (bCursorApplied && bRelative == bAppliedRelative)
+	// The cursor's visibility is checked too: whoever hid or showed it meanwhile (a menu that
+	// restored an older cursor), the mode decides, or the pointer would stay cleared (E1.2).
+	if (bCursorApplied && bRelative == bAppliedRelative && bShowMouseCursor == !bRelative)
 	{
 		return;
 	}

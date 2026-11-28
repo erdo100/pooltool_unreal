@@ -86,6 +86,33 @@ namespace PtMockDetail
 	{
 		return [OnReply](const FString& Code, const FString& Message) { OnReply(TPtReply<TReply>::Fail(Code, Message)); };
 	}
+
+	/**
+	 * Why ptserver refuses a spot of the ball-in-hand area (Match.place_cue_ball): empty when
+	 * inside. The numbers are copied from ptserver/game.py and pooltool's snooker spots, not
+	 * taken from C11's PtBallInHandArea, so a test against this mock notices when C11's
+	 * area drifts from the server's (E3.8).
+	 */
+	FString OutsideServerArea(const FString& BallInHand, const FPtTableGeometry& Table, double X, double Y)
+	{
+		constexpr double HeadString = 0.25; // ptserver.game.HEAD_STRING
+		constexpr double Eps = 1e-9;        // ptserver.game._EPS
+		if (BallInHand == PtProtocol::BallInHand::BehindLine)
+		{
+			const double Line = HeadString * Table.L;
+			return Y > Line + Eps ? FString::Printf(TEXT("behind the head string only (y <= %.4f m)"), Line) : FString();
+		}
+		if (BallInHand == PtProtocol::BallInHand::Semicircle)
+		{
+			// pooltool.layouts.snooker_color_locs: brown (0.5, 0.2045), green x 0.333, yellow x 0.666.
+			const double Cx = 0.5 * Table.W;
+			const double Cy = 0.2045 * Table.L;
+			const double Radius = (0.666 - 0.333) / 2.0 * Table.W;
+			const bool bOutside = Y > Cy + Eps || FMath::Sqrt(FMath::Square(X - Cx) + FMath::Square(Y - Cy)) > Radius + Eps;
+			return bOutside ? FString(TEXT("inside the D only")) : FString();
+		}
+		return FString();
+	}
 }
 
 int32 FPtMockLink::Flush()
@@ -466,6 +493,10 @@ void FPtMockLink::PlaceCueBall(const FPtPlaceCueBall& Request, FPtOnPlaceCueBall
 	{
 		Ack.Reason = TEXT("outside the playing surface");
 	}
+	else if (const FString Area = PtMockDetail::OutsideServerArea(State.BallInHand, TableGeometry, X, Y); !Area.IsEmpty())
+	{
+		Ack.Reason = Area;
+	}
 	else
 	{
 		for (const FPtBall& Other : State.Balls)
@@ -557,6 +588,17 @@ void FPtMockLink::Shoot(const FPtShoot& Request, FPtOnShotReply OnReply)
 	}
 
 	const FString CueBall = Request.CueBall.Get(State.CueBall);
+	if (!State.Balls.ContainsByPredicate([&CueBall](const FPtBall& Ball) { return Ball.Id == CueBall; }))
+	{
+		Fail(PtProtocol::ErrorCode::NotFound, FString::Printf(TEXT("no ball '%s'"), *CueBall));
+		return;
+	}
+	if (State.Cueable.IsSet() && !State.Cueable->Contains(CueBall))
+	{
+		// As ptserver's check_stroke (E3.8): a ball the state does not offer is refused.
+		Fail(PtProtocol::ErrorCode::InvalidField, FString::Printf(TEXT("'%s' may not be struck now"), *CueBall));
+		return;
+	}
 	FPtShotData Shot = GameShot;
 	Shot.Header.Index = Played.Num();
 	Shot.bReplay = false;
@@ -621,6 +663,16 @@ void FPtMockLink::SetBallInHand(const FString& Mode)
 	}
 	ServerState->BallInHand = Mode;
 	ServerState->Movable = TArray<FString>{ServerState->CueBall};
+	QueueStateEvent();
+}
+
+void FPtMockLink::SetMovable(const TOptional<TArray<FString>>& Movable)
+{
+	if (!ServerState.IsSet())
+	{
+		return;
+	}
+	ServerState->Movable = Movable;
 	QueueStateEvent();
 }
 

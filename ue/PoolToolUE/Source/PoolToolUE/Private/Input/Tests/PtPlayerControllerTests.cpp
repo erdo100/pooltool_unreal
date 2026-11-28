@@ -123,6 +123,21 @@ bool FPtPlayerControllerContextsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("ball in hand context"), Controller->GetAppliedInputMode() == EPtInputMode::BallInHand);
 	TestFalse(TEXT("cursor in ball in hand"), Controller->IsMouseRelative());
 	TestTrue(TEXT("cursor shown"), Controller->bShowMouseCursor);
+
+	// E1.2: something else hides the cursor (C7's menu restoring the cursor it saw when it
+	// opened, which was older than the controller's): the controller shows it again, or the
+	// pointer stays cleared and the ball in hand cannot be moved.
+	Controller->SetShowMouseCursor(false);
+	Controller->PlayerTick(Dt);
+	TestTrue(TEXT("cursor shown again after someone hid it"), Controller->bShowMouseCursor);
+	Input->SetInputMode(EPtInputMode::Aim);
+	Controller->PlayerTick(Dt);
+	Controller->SetShowMouseCursor(true);
+	Controller->PlayerTick(Dt);
+	TestFalse(TEXT("cursor hidden again in aim"), Controller->bShowMouseCursor);
+	Controller->InvalidateCursor();
+	Controller->PlayerTick(Dt);
+	TestTrue(TEXT("relative after an invalidate"), Controller->IsMouseRelative() && !Controller->bShowMouseCursor);
 	return true;
 }
 

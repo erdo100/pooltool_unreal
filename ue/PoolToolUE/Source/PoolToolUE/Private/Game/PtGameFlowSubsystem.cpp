@@ -572,7 +572,9 @@ void UPtGameFlowSubsystem::EnterPhase(EPtGamePhase InPhase)
 		}
 		break;
 	case EPtGamePhase::Connecting:
-		SetMessage(bLinkLost ? TEXT("Connection lost: waiting for the server to resume the game") : TEXT("Connecting to the server"));
+		// E5: the first start in a new install place compiles pooltool for about 90 s.
+		SetMessage(bLinkLost ? TEXT("Connection lost: waiting for the server to resume the game")
+			: TEXT("Connecting to the server (the first start after an installation takes a minute or two)"));
 		break;
 	case EPtGamePhase::Aiming:
 		PrepareStroke();
@@ -1712,7 +1714,38 @@ void UPtGameFlowSubsystem::HandleBallPlaced(const FPtPlaceCueBallAck& Ack)
 	if (!Ack.bOk)
 	{
 		AddLog(FString::Printf(TEXT("The ball cannot go there: %s"), *Ack.Reason));
+		return;
 	}
+	if (!bInGame || !State.IsSet())
+	{
+		return;
+	}
+	// The server has the ball at the placed spot now and sends no state for it (CONTRACT
+	// 3.3): note it here, as HandleShotCalled does for a call. Otherwise a replay
+	// (FinishWatching's SyncBalls) or g again (C11 Begin and End) would put the ball back
+	// where it was before, and the player would aim from a spot the server does not use.
+	const UPtBallInHandSubsystem* BallInHand = Sub<UPtBallInHandSubsystem>();
+	const FString Id = BallInHand != nullptr && !BallInHand->GetBallId().IsEmpty() ? BallInHand->GetBallId() : State->CueBall;
+	FPtBall* Ball = State->Balls.FindByPredicate([&Id](const FPtBall& Entry) { return Entry.Id == Id; });
+	if (Ball == nullptr)
+	{
+		return;
+	}
+	if (Ack.Pos.IsSet())
+	{
+		Ball->Pos = Ack.Pos.GetValue();
+	}
+	else if (const UPtTableSubsystem* Tables = Sub<UPtTableSubsystem>(); Tables != nullptr && Tables->FindBall(Id) != nullptr)
+	{
+		Ball->Pos = PtUnits::ToPooltoolPosition(Tables->FindBall(Id)->GetActorLocation());
+	}
+	Ball->bOnTable = true;
+	Ball->Motion = static_cast<int32>(EPtMotion::Stationary);
+	if (UPtHudSubsystem* Hud = Sub<UPtHudSubsystem>())
+	{
+		Hud->SetState(State.GetValue());
+	}
+	UE_LOG(LogPoolTool, Log, TEXT("[Game] placed %s at (%.4f, %.4f)"), *Id, Ball->Pos.X, Ball->Pos.Y);
 }
 
 void UPtGameFlowSubsystem::HandleBallInHandFinished()
@@ -1835,9 +1868,19 @@ void UPtGameFlowSubsystem::HandleRequestLeave()
 		break;
 	}
 	case EPtGamePhase::CallShot:
+	{
+		const UPtCallShotSubsystem* CallShot = Sub<UPtCallShotSubsystem>();
+		if (CallShot != nullptr && CallShot->GetStage() == EPtCallShotStage::Waiting)
+		{
+			// A call is in flight: its answer decides, as for a placement. Leaving now would
+			// end C12, which then drops the ack, and the server would judge the shot against
+			// a call the HUD does not show.
+			return;
+		}
 		bCallRequested = false; // a call made before stays; without one the phase stays
 		Refresh();
 		break;
+	}
 	case EPtGamePhase::PickBall:
 		bPickDone = true; // keep the ball picked before, else state.cue_ball
 		Refresh();

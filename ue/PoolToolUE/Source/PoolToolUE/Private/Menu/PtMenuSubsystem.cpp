@@ -10,6 +10,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformMisc.h"
+#include "Input/PtPlayerController.h"
 #include "Link/PtLinkSubsystem.h"
 #include "Menu/PtMenuWidget.h"
 #include "Misc/CommandLine.h"
@@ -470,6 +471,10 @@ void UPtMenuSubsystem::CreateWidgetIfNeeded()
 		Controller->SetShowMouseCursor(true);
 		Controller->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
 		bInputTaken = true;
+		if (APtPlayerController* PtController = Cast<APtPlayerController>(Controller))
+		{
+			PtController->InvalidateCursor(); // its next tick applies the menu's mode itself
+		}
 	}
 }
 
@@ -485,7 +490,14 @@ void UPtMenuSubsystem::RemoveWidget()
 		bInputTaken = false;
 		if (const UWorld* World = GetWorld())
 		{
-			if (APlayerController* Controller = World->GetFirstPlayerController())
+			if (APtPlayerController* PtController = Cast<APtPlayerController>(World->GetFirstPlayerController()))
+			{
+				// C8's controller owns the cursor and the input mode: let it apply the game's
+				// mode again instead of restoring what the cursor was when the menu opened,
+				// which may be older than the controller's own state (E1.2).
+				PtController->InvalidateCursor();
+			}
+			else if (APlayerController* Controller = World->GetFirstPlayerController())
 			{
 				Controller->SetShowMouseCursor(bCursorWasShown);
 				if (bCursorWasShown)

@@ -77,6 +77,7 @@ void UPtGameFlowSubsystem::StartAutoplay(int32 Shots, float DelaySeconds, bool b
 	StopAutoplay();
 	bAutoplay = true;
 	bAutoplayQuit = bQuit;
+	AutoplayResult = FPtAutoplayResult();
 	AutoplayShots = FMath::Max(1, Shots);
 	AutoplayDelay = FMath::Max(0.1f, DelaySeconds);
 	AutoplayShotsSent = 0;
@@ -526,6 +527,9 @@ void UPtGameFlowSubsystem::FinishAutoplay(const FString& Why)
 		return;
 	}
 	const FString Game = State.IsSet() ? State->GameType : FString(TEXT("no game"));
+	// It played what it was asked to, or the game ended on the table: anything else (no
+	// server, stuck in a phase, a ball that could not be placed) is a failure (E3.2).
+	const bool bOk = AutoplayShotsPlayed >= AutoplayShots || (State.IsSet() && State->bGameOver && AutoplayShotsPlayed > 0);
 	// Snapshots: one per shot played, one before the first and one now; pad to that count so
 	// that screenshot.ps1 -EachLog -Count <shots + 2> always ends, even after an early game over.
 	const int32 Expected = AutoplayShots + 2;
@@ -536,10 +540,23 @@ void UPtGameFlowSubsystem::FinishAutoplay(const FString& Why)
 	UE_LOG(LogPoolTool, Log,
 		TEXT("[Game] autoplay done: %s, %d shot(s) played, %d foul(s), %d ball in hand placement(s), %d call(s), %d pick(s), %d ball(s) potted, %.0f s; %s"),
 		*Game, AutoplayShotsPlayed, AutoplayFouls, AutoplayPlacements, AutoplayCalls, AutoplayPicks, AutoplayPotted, AutoplayStartSeconds, *Why);
+	if (!bOk)
+	{
+		// screenshot.ps1 and autoplay_check.py fail on this line; with -PtAutoplayQuit the exit code is 1.
+		UE_LOG(LogPoolTool, Error, TEXT("[Game] autoplay failed: %s after %d of %d shot(s)"), *Why, AutoplayShotsPlayed, AutoplayShots);
+	}
+	AutoplayResult.bFinished = true;
+	AutoplayResult.bOk = bOk;
+	AutoplayResult.ShotsPlayed = AutoplayShotsPlayed;
+	AutoplayResult.Fouls = AutoplayFouls;
+	AutoplayResult.Placements = AutoplayPlacements;
+	AutoplayResult.Calls = AutoplayCalls;
+	AutoplayResult.Picks = AutoplayPicks;
+	AutoplayResult.Why = Why;
 	const bool bQuit = bAutoplayQuit;
 	StopAutoplay();
 	if (bQuit && !GIsAutomationTesting)
 	{
-		FPlatformMisc::RequestExit(false, TEXT("PtAutoplay"));
+		FPlatformMisc::RequestExitWithStatus(false, bOk ? 0 : 1, TEXT("PtAutoplay"));
 	}
 }

@@ -53,6 +53,13 @@ public:
 	/** Apply the subsystem's mode (mapping context, cursor) now; PlayerTick does it every frame. */
 	void SyncInputMode();
 
+	/**
+	 * Forget the cursor and input mode applied last, so the next SyncInputMode (or PlayerTick)
+	 * applies them again. For code that changed the cursor or the input mode behind the
+	 * controller's back (C7's menu widget): the controller owns them.
+	 */
+	void InvalidateCursor() { bCursorApplied = false; }
+
 	virtual void PlayerTick(float DeltaTime) override;
 
 protected:
