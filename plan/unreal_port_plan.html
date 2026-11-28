@@ -62,18 +62,48 @@
 <main>
 
 <h1>pooltool on Unreal Engine: implementation plan (C++)</h1>
-<p class="meta">Saturday 28 November 2026 · clone <code>pooltool_unreal</code>, branch <code>unreal</code> (upstream <code>ekiefl/pooltool</code> at <code>57aa82b8</code>, 21 Nov 2026) · all durations and token figures are rough estimates</p>
+<p class="meta">Saturday 28 November 2026 · <b>status updated Sat 11:10</b> · clone <code>pooltool_unreal</code>, branch <code>unreal</code> (upstream <code>ekiefl/pooltool</code> at <code>57aa82b8</code>, 21 Nov 2026) · forecasts are rough estimates</p>
 
 <h2>Summary</h2>
 <p>Everything pooltool can do today moves to Unreal Engine: all five game types (eight-ball, nine-ball, three-cushion, snooker, sum to three), every setting, the shot viewer behind <code>pt.show()</code> and the image export for data sets. The Unreal side is written in C++. pooltool's physics and rules stay in Python and run as a separate local server that Unreal talks to over a WebSocket. Unreal's editor Python builds the assets and the level from scripts. The plan runs as many agents in parallel as the dependencies and this laptop allow. The widest wave has 14 agents.</p>
-<p>Starting at 12:00 today, a tested build with all game types would be ready on Sunday late morning. After a feedback round from your playtest it would be done on Sunday afternoon. The critical path depends on you twice: installing Visual Studio and Unreal (nothing in Unreal can start before that), and the playtest.</p>
+<p>The plan assumed a start at 12:00. The install was done at 07:48 and wave A started at 07:18, so everything moved forward. The agents also work much faster than estimated, but they use two to five times the estimated tokens. The tested build is now expected on Saturday evening instead of Sunday 11:00. The critical path depends on you once more: the playtest.</p>
 <div class="tiles">
-  <div class="tile"><div class="k">Build with all game types, tested and reviewed</div><div class="v">Sun 29 Nov, 11:00</div></div>
-  <div class="tile"><div class="k">Done after your playtest round</div><div class="v">Sun 29 Nov, 15:30</div></div>
-  <div class="tile"><div class="k">With 30 % buffer</div><div class="v">Sun 29 Nov, 23:30</div></div>
-  <div class="tile"><div class="k">Agents: peak together / runs in total</div><div class="v">14 / 38</div></div>
-  <div class="tile"><div class="k">Tokens (one agent alone: ≈3.5 M, Wed 08:00)</div><div class="v">≈5.9 M (5–7 M)</div></div>
+  <div class="tile"><div class="k">Waves A and B</div><div class="v">done, checked, on GitHub</div></div>
+  <div class="tile"><div class="k">Wave C, 14 packages</div><div class="v">running since 10:50, forecast ~14:00</div></div>
+  <div class="tile"><div class="k">Build with all game types, tested and reviewed</div><div class="v">Sat 28 Nov ~21:00 (plan: Sun 11:00)</div></div>
+  <div class="tile"><div class="k">Done after your playtest round, if you play Sat 21:00</div><div class="v">Sun 29 Nov ~01:30 (plan: Sun 15:30)</div></div>
+  <div class="tile"><div class="k">Agent tokens so far / forecast in total</div><div class="v">4.2 M / ≈20 M (plan ≈5.9 M)</div></div>
 </div>
+
+<h2>Status at Sat 28 Nov, 11:10</h2>
+<div class="scroll"><table>
+  <tr><th>Step</th><th>Plan</th><th>Actual</th><th>Result</th><th class="n">Tokens plan</th><th class="n">Tokens actual</th></tr>
+  <tr><td>G1 install</td><td>Sat 12:00–16:00</td><td>until 07:48</td><td>Visual Studio Community 2026 (18.12.1, MSVC 14.50.35740, Windows SDK 10.0.26100) and Unreal Engine 5.8.4, instead of VS 2022 and UE 5.7. The Epic launcher offered no engine until a free game had been installed (a known launcher fault, “found 0 entitled apps”). A probe project with its own Unreal class built in 79 s.</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr><td>A · Python and preparation</td><td>Sat 12:00–18:00</td><td>07:18–08:41</td><td>Contract <code>ue_port/CONTRACT.md</code>, then all eight packages done and merged without conflicts. 2,530 pytest tests pass (1 skipped), <code>import pooltool</code> loads no Panda3D, the 51 C++ core tests pass.</td><td class="n">≈1.2 M</td><td class="n">2.65 M</td></tr>
+  <tr><td>B · Unreal skeleton</td><td>Sat 16:00–18:00</td><td>08:55–10:45</td><td>Project <code>ue/PoolToolUE</code> with frozen interfaces and one stub per wave C package, mock link, tools with build locks, shared shader cache, screenshot tool, file ownership (<code>ue_port/WAVE_C.md</code>). 16 headless tests pass, also in a fresh worktree (clean build 100 s).</td><td class="n">≈0.15 M</td><td class="n">1.5 M</td></tr>
+  <tr><td>C · parallel build</td><td>Sat 18:00–Sun 01:00</td><td>since 10:50</td><td>14 agents, each in its own worktree and branch; after 16 minutes the first ones were already running render tests and taking screenshots</td><td class="n">≈2.5 M</td><td class="n">running</td></tr>
+</table></div>
+<h3>Measured so far</h3>
+<div class="scroll"><table>
+  <tr><th>What</th><th class="n">Value</th></tr>
+  <tr><td>Game server from start to ready: cold / with numba cache</td><td class="n">26 s / 2.4 s</td></tr>
+  <tr><td>Shot latency, shoot to shot sent: three-cushion / nine-ball / eight-ball / snooker</td><td class="n">7–9 / 28–32 / 78–336 / 101–153 ms</td></tr>
+  <tr><td>Encoding a shot into the binary frame: 3 balls / 16 balls</td><td class="n">1.0 / 4.6 ms</td></tr>
+  <tr><td>Unreal clean build of a fresh worktree / one changed .cpp / nothing to do</td><td class="n">100 s / 4.6 s / 1.7 s</td></tr>
+  <tr><td>Three clean builds at once (wall time)</td><td class="n">159 s</td></tr>
+  <tr><td>Commit memory at three clean builds, of the limit</td><td class="n">35.3 of 36.7 GB</td></tr>
+  <tr><td>Headless Unreal tests (16), later runs / first run in a fresh worktree</td><td class="n">15 s / 37 s</td></tr>
+  <tr><td>Offscreen screenshot with UI, start to PNG</td><td class="n">13–21 s</td></tr>
+</table></div>
+<h3>Changes against the plan</h3>
+<ul>
+  <li><b>A contract step and an integrator per wave.</b> A0 wrote the protocol and file ownership before the packages started, and one integrator merged each wave. The main session checks every wave itself before it goes to GitHub.</li>
+  <li><b>Carom match table with style presets</b> (your request, 28 Nov). C3 builds a real three-cushion match table from the physics dimensions, with rail and apron profile, legs, materials, diamonds, cloth and lamp as parameters. There is a plain tournament preset and three style presets after your reference photos. The presets have neutral names and no logos or lettering. The cloth is tournament blue by default, green selectable.</li>
+  <li><b>Screenshot tool in wave B.</b> Every package with something to see shows it behind <code>-PtDemo=&lt;Area&gt;</code> and checks its own look offscreen. Screenshots stay out of git.</li>
+  <li><b>Wave D in two steps.</b> D2 to D4 start after D1's merge instead of alongside it, because they need the merged code.</li>
+  <li><b>No downloads for packaging.</b> C10 assembles the bundled Python from the Python already on the machine.</li>
+  <li><b>Commit memory, not RAM, limits parallel builds.</b> Builds slow down rather than fail; an agent that hits an out-of-memory error retries with fewer compile jobs. A larger page file would give headroom; that is your decision, and nothing was changed.</li>
+</ul>
 
 <h2>Decisions this plan rests on</h2>
 <ul>
@@ -193,16 +223,16 @@
 
 <h2>Agent plan</h2>
 <div class="scroll"><table>
-  <tr><th>Wave</th><th>Window</th><th class="n">Agents</th><th>Packages</th><th class="n">Agent hours</th><th class="n">Tokens</th></tr>
-  <tr><td>A · Python and preparation</td><td>Sat 12:00–18:00</td><td class="n">8</td><td>A1 decouple Panda3D, A2 game server for all five game types, A3 shot export and golden fixtures, A4 C++ drafts, A5 carom table geometry and mockups, A6 session and shot history, A7 <code>pt.show()</code> for Unreal, A8 image export in Python</td><td class="n">21</td><td class="n">≈1.2 M</td></tr>
-  <tr><td>B · Unreal skeleton</td><td>Sat 16:00–18:00</td><td class="n">1</td><td>B1 project, command-line build, first editor start, headless test runner, build lock, shared shader cache, file ownership per package</td><td class="n">2</td><td class="n">≈0.15 M</td></tr>
-  <tr><td>C · parallel build</td><td>Sat 18:00–Sun 01:00</td><td class="n">14</td><td>C1 link, C2 trajectory player, C3 tables and balls, C4 cue, C5 cameras, C6 HUD, C7 menus and settings, C8 input and stroke, C9 game flow, C10 packaging, C11 ball in hand, C12 call shot and pick ball, C13 viewer mode, C14 frame export</td><td class="n">56</td><td class="n">≈2.5 M</td></tr>
-  <tr><td>D · integration</td><td>Sun 01:00–06:00</td><td class="n">4</td><td>D1 merge and wire everything, D2 look and performance, D3 sounds from shot events, D4 pocket drops and 3D physics on screen</td><td class="n">13</td><td class="n">≈0.65 M</td></tr>
-  <tr><td>E · hardening</td><td>Sun 06:00–11:00</td><td class="n">7</td><td>E1–E3 reviews (three lenses), E4 fixes, E5 packaged build end to end (one game per game type, the viewer, a frame export), E6 final test run, E7 report and build instructions</td><td class="n">11</td><td class="n">≈0.85 M</td></tr>
-  <tr><td>F · feedback round</td><td>Sun 12:30–15:30</td><td class="n">4</td><td>F1 feel of aim and stroke, F2 cameras, F3 look, F4 ball in hand and call shot</td><td class="n">12</td><td class="n">≈0.6 M</td></tr>
-  <tr><th>Total</th><th></th><th class="n">38</th><th>peak 14 together (wave C)</th><th class="n">115</th><th class="n">≈5.9 M</th></tr>
+  <tr><th>Wave</th><th>Plan</th><th>Actual or forecast</th><th class="n">Agents</th><th>Packages</th><th class="n">Tokens plan</th><th class="n">Tokens actual or forecast</th></tr>
+  <tr><td>A · Python and preparation</td><td>Sat 12:00–18:00</td><td>07:18–08:41, done</td><td class="n">8 + 2</td><td>A0 contract, A1 decouple Panda3D, A2 game server for all five game types, A3 shot export and golden fixtures, A4 C++ drafts, A5 carom table geometry and mockups, A6 session and shot history, A7 <code>pt.show()</code> for Unreal, A8 image export in Python, integrator</td><td class="n">≈1.2 M</td><td class="n">2.65 M</td></tr>
+  <tr><td>B · Unreal skeleton</td><td>Sat 16:00–18:00</td><td>08:55–10:45, done</td><td class="n">1</td><td>B1 project, command-line build, headless test runner, build locks, shared shader cache, file ownership per package, screenshot tool</td><td class="n">≈0.15 M</td><td class="n">1.5 M</td></tr>
+  <tr><td>C · parallel build</td><td>Sat 18:00–Sun 01:00</td><td>10:50–~14:00, running</td><td class="n">14</td><td>C1 link, C2 trajectory player, C3 tables and balls with the carom match table, C4 cue, C5 cameras, C6 HUD, C7 menus and settings, C8 input and stroke, C9 game flow, C10 packaging, C11 ball in hand, C12 call shot and pick ball, C13 viewer mode, C14 frame export</td><td class="n">≈2.5 M</td><td class="n">≈7–11 M</td></tr>
+  <tr><td>D · integration</td><td>Sun 01:00–06:00</td><td>~14:30–18:00</td><td class="n">4</td><td>D1 merge and wire everything, then D2 look and performance, D3 sounds from shot events, D4 pocket drops and 3D physics on screen</td><td class="n">≈0.65 M</td><td class="n">≈2–3 M</td></tr>
+  <tr><td>E · hardening</td><td>Sun 06:00–11:00</td><td>~18:00–21:00</td><td class="n">7</td><td>E1–E3 reviews (three lenses), E4 fixes, E5 packaged build end to end (one game per game type, the viewer, a frame export), E6 final test run, E7 report and build instructions</td><td class="n">≈0.85 M</td><td class="n">≈2.5–4 M</td></tr>
+  <tr><td>F · feedback round</td><td>Sun 12:30–15:30</td><td>after your playtest</td><td class="n">4</td><td>F1 feel of aim and stroke, F2 cameras, F3 look, F4 ball in hand and call shot</td><td class="n">≈0.6 M</td><td class="n">≈1.5–2.5 M</td></tr>
+  <tr><th>Total</th><th></th><th></th><th class="n">41</th><th>peak 14 together (wave C)</th><th class="n">≈5.9 M</th><th class="n">≈20 M (17–25 M)</th></tr>
 </table></div>
-<p class="note">Tokens follow the usual rule of thumb: 80,000 per agent run plus 25,000 per hour of work.</p>
+<p class="note">The plan's tokens followed the usual rule of thumb, 80,000 per agent run plus 25,000 per hour of work. Measured in waves A and B, the agents need only a fraction of the estimated hours (the Python packages took 7 to 37 minutes instead of 2 to 4 hours) but two to five times the tokens, so the rule of thumb underestimates tokens for this kind of work. The forecast scales the remaining waves with that factor.</p>
 
 <h3>Why 14 agents and not 16</h3>
 <ul>
@@ -224,33 +254,39 @@
   <li>Worktrees with a <code>.venv</code> junction: remove the junction with <code>rmdir</code> before removing the worktree.</li>
 </ul>
 
-<h2>Timeline from Saturday 12:00</h2>
+<h2>Milestone plan: plan, actual and forecast</h2>
 <div class="legend">
   <span><span class="sw" style="background:var(--s-py)"></span>Python</span>
   <span><span class="sw" style="background:var(--s-ue)"></span>Unreal C++</span>
   <span><span class="sw" style="background:var(--s-int)"></span>Integration, review, tests</span>
   <span><span class="sw" style="background:var(--s-you)"></span>You</span>
   <span><span class="sw" style="background:repeating-linear-gradient(135deg,#d6d5d0 0 3px,#fff 3px 6px)"></span>Buffer</span>
+</div>
+<div class="legend">
+  <span><span class="sw" style="background:#52514e"></span>Solid bar: done, or done so far</span>
+  <span><span class="sw" style="background:#fff;border:1.5px solid #52514e"></span>Light bar with outline: forecast</span>
+  <span><span class="sw" style="background:#bdbcb6;height:4px;vertical-align:2px"></span>Thin grey line below: the original plan</span>
+  <span><span class="sw" style="background:#1d1d1b;width:2px"></span>Now (Sat 11:10)</span>
   <span><span class="sw" style="background:var(--night);border:1px solid var(--line)"></span>Night</span>
   <span class="crit">Bold label = critical path</span>
 </div>
-<div class="scroll"><div class="gantt-wrap" id="gw"><svg id="gantt" role="img" aria-label="Gantt chart of all agent packages from Saturday 12:00 to Monday 00:00"></svg><div class="tip" id="tip"></div></div></div>
-<p class="note">Assumptions: the install is done by 16:00, agents keep working through the night, and you play at 11:00 on Sunday. If the install takes longer, everything Unreal moves back by the same amount. If agents only work while you are awake (10:00–24:00), the same plan ends on Monday afternoon.</p>
+<div class="scroll"><div class="gantt-wrap" id="gw"><svg id="gantt" role="img" aria-label="Gantt chart of all packages from Saturday 04:00 to Monday 00:00: original plan, actual times and forecast"></svg><div class="tip" id="tip"></div></div></div>
+<p class="note">Forecast assumptions: wave C ends by about 14:00, with game flow (C9) the longest. The main session checks each wave before the next one starts. You play the tested build on Saturday evening; if you play on Sunday morning instead, wave F and the acceptance move by the same amount. Wave A's times come from the agents' logs; the install's start is approximate.</p>
 
 <details>
   <summary>Table view of all packages</summary>
-  <div class="scroll"><table id="ptable"><tr><th>ID</th><th>Package</th><th>Who</th><th>From</th><th>To</th><th class="n">Hours</th></tr></table></div>
+  <div class="scroll"><table id="ptable"><tr><th>ID</th><th>Package</th><th>Who</th><th>Plan</th><th>Actual or forecast</th><th>Status</th></tr></table></div>
 </details>
 
 <h2>What you do</h2>
 <div class="scroll"><table>
-  <tr><th>When</th><th>Gate</th><th>What</th><th>Blocking?</th></tr>
-  <tr><td>Sat 12:00</td><td>Start</td><td>Your go for the multi-agent run, after a look at the weekly limit</td><td>yes</td></tr>
-  <tr><td>Sat 12:00–16:00</td><td>G1</td><td>Install Visual Studio 2022 (17.14 recommended) with “Game development with C++” (MSVC v143 14.44, Windows SDK 10.0.22621 or newer), or the VS 2026 IDE with the v143 build tools. Then the Epic Games Launcher with your Epic account, and Unreal Engine 5.7 or the newest 5.x. I cannot create accounts or accept licence terms for you.</td><td>yes, for everything Unreal</td></tr>
-  <tr><td>Sat ~15:00</td><td>G0</td><td>Look at the mockups of HUD, menus and viewer (PNG)</td><td>no</td></tr>
-  <tr><td>Sun morning</td><td>G2</td><td>First screenshots: the three tables, ball sets, a shot playing</td><td>no</td></tr>
-  <tr><td>Sun 11:00–12:30</td><td>G3</td><td>Playtest: every game type, the viewer from a script, one frame export; notes on how aiming, stroke, ball in hand and cameras feel</td><td>yes, for wave F</td></tr>
-  <tr><td>Sun 15:30</td><td>G4</td><td>Acceptance</td><td>—</td></tr>
+  <tr><th>When</th><th>Gate</th><th>What</th><th>Blocking?</th><th>Status</th></tr>
+  <tr><td>Sat 07:14</td><td>Start</td><td>Your go for the multi-agent run, after a look at the weekly limit</td><td>yes</td><td>done</td></tr>
+  <tr><td>until Sat 07:48</td><td>G1</td><td>Install Visual Studio and Unreal Engine with your Epic account. I cannot create accounts or accept licence terms for you.</td><td>yes, for everything Unreal</td><td>done: VS Community 2026 and UE 5.8.4</td></tr>
+  <tr><td>Sat 08:55</td><td>G0</td><td>Look at the mockups of HUD, menus and viewer (PNG)</td><td>no</td><td>sent to you</td></tr>
+  <tr><td>Sat ~14:00</td><td>G2</td><td>First screenshots from wave C: the carom match table in each preset, pool and snooker tables, ball sets, HUD, menus, a shot in the viewer</td><td>no</td><td>coming</td></tr>
+  <tr><td>Sat ~21:00</td><td>G3</td><td>Playtest: every game type, the viewer from a script, one frame export; notes on how aiming, stroke, ball in hand and cameras feel</td><td>yes, for wave F</td><td>forecast</td></tr>
+  <tr><td>Sun morning</td><td>G4</td><td>Acceptance</td><td>—</td><td>forecast</td></tr>
 </table></div>
 
 <h2>Max agents against one agent</h2>
@@ -267,7 +303,7 @@
 <div class="scroll"><table>
   <tr><th>Risk</th><th>Effect</th><th>What the plan does</th></tr>
   <tr><td>Install takes longer (download size, bandwidth)</td><td>all Unreal waves move back</td><td>start the downloads first; wave A runs meanwhile</td></tr>
-  <tr><td>Laptop as build server for 14 agents (RAM)</td><td>wave C stretches beyond its window</td><td>build lock, at most 3 builds with limited compile jobs each; two hours of queue already planned</td></tr>
+  <tr><td>Laptop as build server for 14 agents (memory)</td><td>wave C stretches beyond its window</td><td>Measured in B1: commit memory, not RAM, is the limit, at 35.3 of 36.7 GB with three clean builds, and builds slow down rather than fail. The build lock allows at most 3 builds of 6 compile jobs each; after an out-of-memory error an agent retries with 3 jobs. A larger page file would give headroom (your decision).</td></tr>
   <tr><td>Merge conflicts in shared files</td><td>integration takes longer</td><td>B1 fixes interfaces and file ownership; one integrator</td></tr>
   <tr><td>Binary assets cannot be merged</td><td>lost changes</td><td>assets only from editor-Python scripts, rebuilt on merge</td></tr>
   <tr><td>Table models and physics disagree on pockets</td><td>a ball drops beside the pocket on screen</td><td>C3 checks pocket positions and radii of the pool and snooker models against the table specs; golden pocket shots from A3</td></tr>
@@ -278,7 +314,7 @@
   <tr><td>numba compiles on first use</td><td>first shot slow</td><td>warm-up at server start, writable cache folder in the package</td></tr>
   <tr><td>Rules are pooltool's</td><td>whatever pooltool's rulesets leave out stays missing</td><td>rulesets reused unchanged; gaps are listed in the E7 report</td></tr>
   <tr><td>Upstream pooltool keeps moving</td><td>decoupling patch needs rebasing</td><td>keep the patch small; it can be offered upstream</td></tr>
-  <tr><td>Token budget</td><td>runs stop at the limit</td><td>check the weekly limit before starting; earlier runs with up to 16 parallel agents hit the limits; marker files allow resuming</td></tr>
+  <tr><td>Token budget</td><td>runs stop at the limit</td><td>Measured: two to five times the estimate, forecast ≈20 M in total instead of 5.9 M. The weekly limit is checked before every wave, and a new wave starts only if the limit is expected to stay at or below 80 % afterwards. Workflow runs can be resumed.</td></tr>
 </table></div>
 
 <h2>Not in this plan</h2>
@@ -316,68 +352,78 @@
 </main>
 <script>
 (function () {
+  // Hours since Sat 28 Nov 04:00. p = original plan (its Sat 12:00 start is 8 here),
+  // a = actual or forecast; st: done | run (done until NOW, forecast after) | fc (forecast).
+  var NOW = 7 + 10 / 60; // Sat 11:10
   var rows = [
     {g: 'Start'},
-    {id: 'G1', t: 'Install VS 2022 and Unreal Engine', k: 'you', s: 0, e: 4, crit: 1},
-    {g: 'Wave A · Python and preparation · 8 agents'},
-    {id: 'A1', t: 'Decouple Panda3D from import pooltool', k: 'py', m: 'Opus', s: 0, e: 2},
-    {id: 'A2', t: 'Game server: protocol, five game types', k: 'py', m: 'Opus', s: 0, e: 4},
-    {id: 'A3', t: 'Shot export incl. pocket drops, fixtures', k: 'py', m: 'Sonnet', s: 0, e: 3},
-    {id: 'A4', t: 'C++ drafts: protocol, units, interpolation', k: 'ue', m: 'Opus', s: 0, e: 2},
-    {id: 'A5', t: 'Carom table geometry, mockups', k: 'ue', m: 'Sonnet', s: 0, e: 2},
-    {id: 'A7', t: 'pt.show() starts the Unreal viewer', k: 'py', m: 'Opus', s: 0, e: 3},
-    {id: 'A8', t: 'Image export: frames into pooltool formats', k: 'py', m: 'Sonnet', s: 0, e: 2},
-    {id: 'G0', t: 'Look at the mockups (optional)', k: 'you', s: 3, e: 3.5},
-    {id: 'A6', t: 'Session, shot history, error handling', k: 'py', m: 'Sonnet', s: 3, e: 6},
+    {id: 'G1', t: 'Install Visual Studio and Unreal Engine', k: 'you', p: [8, 12], a: [1, 3.8], st: 'done', crit: 1},
+    {g: 'Wave A · Python and preparation · 8 agents + contract + integrator'},
+    {id: 'A0', t: 'Contract and server skeleton', k: 'py', m: 'Opus', a: [3.3, 3.633], st: 'done', crit: 1},
+    {id: 'A1', t: 'Decouple Panda3D from import pooltool', k: 'py', m: 'Opus', p: [8, 10], a: [3.3, 3.55], st: 'done'},
+    {id: 'A2', t: 'Game server: protocol, five game types', k: 'py', m: 'Opus', p: [8, 12], a: [3.633, 4.167], st: 'done', crit: 1},
+    {id: 'A3', t: 'Shot export incl. pocket drops, fixtures', k: 'py', m: 'Sonnet', p: [8, 11], a: [3.633, 3.8], st: 'done'},
+    {id: 'A4', t: 'C++ core: protocol, units, interpolation', k: 'ue', m: 'Opus', p: [8, 10], a: [3.633, 4.25], st: 'done'},
+    {id: 'A5', t: 'Carom table geometry, mockups', k: 'ue', m: 'Sonnet', p: [8, 10], a: [3.633, 3.8], st: 'done'},
+    {id: 'A7', t: 'pt.show() starts the Unreal viewer', k: 'py', m: 'Opus', p: [8, 11], a: [3.633, 3.85], st: 'done'},
+    {id: 'A8', t: 'Image export: frames into pooltool formats', k: 'py', m: 'Sonnet', p: [8, 10], a: [3.633, 3.75], st: 'done'},
+    {id: 'A6', t: 'Session, shot history, error handling', k: 'py', m: 'Sonnet', p: [11, 14], a: [4.167, 4.333], st: 'done', crit: 1},
+    {id: 'AI', t: 'Merge wave A, full tests', k: 'int', m: 'Opus', a: [4.333, 4.683], st: 'done', crit: 1},
+    {id: 'G0', t: 'Mockups sent to you (optional look)', k: 'you', p: [11, 11.5], a: [4.917, 5], st: 'done'},
     {g: 'Wave B · Unreal skeleton · 1 agent'},
-    {id: 'B1', t: 'Project, build, test runner, locks', k: 'ue', m: 'Opus', s: 4, e: 6, crit: 1},
+    {id: 'B1', t: 'Project, build, test runner, locks', k: 'ue', m: 'Opus', p: [12, 14], a: [4.917, 6.333], st: 'done', crit: 1, tok: '0.73 M'},
+    {id: 'B1s', t: 'Screenshot tool and demo convention', k: 'ue', m: 'Opus', a: [6.517, 6.75], st: 'done', crit: 1, tok: '0.78 M'},
     {g: 'Wave C · parallel build · 14 agents'},
-    {id: 'C1', t: 'Link: WebSocket, server process, viewer', k: 'ue', m: 'Opus', s: 6, e: 11},
-    {id: 'C2', t: 'Trajectory player, playback, golden tests', k: 'ue', m: 'Opus', s: 6, e: 11},
-    {id: 'C3', t: 'Three tables, all ball sets, pockets', k: 'ue', m: 'Sonnet', s: 6, e: 11},
-    {id: 'C4', t: 'Cue actor, cue collision (CueAvoid)', k: 'ue', m: 'Sonnet', s: 6, e: 9},
-    {id: 'C5', t: 'Cameras: orbit, top, free, slots', k: 'ue', m: 'Sonnet', s: 6, e: 9},
-    {id: 'C6', t: 'HUD: english, jack, power, stats, help', k: 'ue', m: 'Sonnet', s: 6, e: 10},
-    {id: 'C7', t: 'Menus and all settings', k: 'ue', m: 'Sonnet', s: 6, e: 11},
-    {id: 'C8', t: 'Input: aim, elevation, contact, stroke', k: 'ue', m: 'Opus', s: 6, e: 10},
-    {id: 'C9', t: 'Game flow for all five game types', k: 'ue', m: 'Opus', s: 6, e: 11, crit: 1},
-    {id: 'C10', t: 'Packaging, bundled Python runtime', k: 'int', m: 'Sonnet', s: 6, e: 9},
-    {id: 'C11', t: 'Ball in hand', k: 'ue', m: 'Opus', s: 6, e: 9},
-    {id: 'C12', t: 'Call shot, pick ball', k: 'ue', m: 'Sonnet', s: 6, e: 9},
-    {id: 'C13', t: 'Viewer mode: shot list, parallel mode', k: 'ue', m: 'Sonnet', s: 6, e: 10},
-    {id: 'C14', t: 'Frame export, offscreen rendering', k: 'ue', m: 'Opus', s: 6, e: 10},
+    {id: 'C1', t: 'Link: WebSocket, server process, viewer', k: 'ue', m: 'Opus', p: [14, 19], a: [6.833, 9], st: 'run'},
+    {id: 'C2', t: 'Trajectory player, playback, golden tests', k: 'ue', m: 'Opus', p: [14, 19], a: [6.833, 9], st: 'run'},
+    {id: 'C3', t: 'Tables, ball sets, carom match table', k: 'ue', m: 'Opus', p: [14, 19], a: [6.833, 9.5], st: 'run'},
+    {id: 'C4', t: 'Cue actor, cue collision (CueAvoid)', k: 'ue', m: 'Sonnet', p: [14, 17], a: [6.833, 8.5], st: 'run'},
+    {id: 'C5', t: 'Cameras: orbit, top, free, slots', k: 'ue', m: 'Sonnet', p: [14, 17], a: [6.833, 8.5], st: 'run'},
+    {id: 'C6', t: 'HUD: english, jack, power, stats, help', k: 'ue', m: 'Sonnet', p: [14, 18], a: [6.833, 9], st: 'run'},
+    {id: 'C7', t: 'Menus and all settings', k: 'ue', m: 'Sonnet', p: [14, 19], a: [6.833, 9], st: 'run'},
+    {id: 'C8', t: 'Input: aim, elevation, contact, stroke', k: 'ue', m: 'Opus', p: [14, 18], a: [6.833, 9], st: 'run'},
+    {id: 'C9', t: 'Game flow for all five game types', k: 'ue', m: 'Opus', p: [14, 19], a: [6.833, 10], st: 'run', crit: 1},
+    {id: 'C10', t: 'Packaging, bundled Python runtime', k: 'int', m: 'Sonnet', p: [14, 17], a: [6.833, 8.5], st: 'run'},
+    {id: 'C11', t: 'Ball in hand', k: 'ue', m: 'Opus', p: [14, 17], a: [6.833, 8.5], st: 'run'},
+    {id: 'C12', t: 'Call shot, pick ball', k: 'ue', m: 'Sonnet', p: [14, 17], a: [6.833, 8.5], st: 'run'},
+    {id: 'C13', t: 'Viewer mode: shot list, parallel mode', k: 'ue', m: 'Sonnet', p: [14, 18], a: [6.833, 9], st: 'run'},
+    {id: 'C14', t: 'Frame export, offscreen rendering', k: 'ue', m: 'Opus', p: [14, 18], a: [6.833, 9], st: 'run'},
+    {id: 'CK', t: 'Check of wave C by the main session', k: 'int', a: [10, 10.5], st: 'fc', crit: 1},
     {g: 'Wave D · integration · 4 agents'},
-    {id: 'D1', t: 'Merge and wire everything', k: 'int', m: 'Opus', s: 13, e: 18, crit: 1},
-    {id: 'D2', t: 'Look: materials, light, performance', k: 'ue', m: 'Sonnet', s: 13, e: 17},
-    {id: 'D3', t: 'Sounds from shot events', k: 'ue', m: 'Sonnet', s: 13, e: 15},
-    {id: 'D4', t: 'Pocket drops, 3D physics on screen', k: 'ue', m: 'Sonnet', s: 13, e: 15},
+    {id: 'D1', t: 'Merge and wire everything', k: 'int', m: 'Opus', p: [21, 26], a: [10.5, 12.5], st: 'fc', crit: 1},
+    {id: 'D2', t: 'Look: materials, light, performance', k: 'ue', m: 'Sonnet', p: [21, 25], a: [12.5, 14], st: 'fc', crit: 1},
+    {id: 'D3', t: 'Sounds from shot events', k: 'ue', m: 'Sonnet', p: [21, 23], a: [12.5, 13.5], st: 'fc'},
+    {id: 'D4', t: 'Pocket drops, 3D physics on screen', k: 'ue', m: 'Sonnet', p: [21, 23], a: [12.5, 13.5], st: 'fc'},
     {g: 'Wave E · hardening · 7 agents'},
-    {id: 'E1', t: 'Review: C++ correctness', k: 'int', m: 'Opus', s: 18, e: 19},
-    {id: 'E2', t: 'Review: protocol and Python', k: 'int', m: 'Opus', s: 18, e: 19},
-    {id: 'E3', t: 'Review: test gaps', k: 'int', m: 'Opus', s: 18, e: 19},
-    {id: 'E5', t: 'Packaged build, every game type', k: 'int', m: 'Sonnet', s: 18, e: 21},
-    {id: 'E4', t: 'Fixes from reviews and end-to-end run', k: 'int', m: 'Opus', s: 19, e: 22, crit: 1},
-    {id: 'E6', t: 'Final test run', k: 'int', m: 'Sonnet', s: 22, e: 23, crit: 1},
-    {id: 'E7', t: 'Report, build instructions', k: 'int', m: 'Sonnet', s: 22, e: 23},
+    {id: 'E1', t: 'Review: C++ correctness', k: 'int', m: 'Opus', p: [26, 27], a: [14, 15], st: 'fc', crit: 1},
+    {id: 'E2', t: 'Review: protocol and Python', k: 'int', m: 'Opus', p: [26, 27], a: [14, 15], st: 'fc'},
+    {id: 'E3', t: 'Review: test gaps', k: 'int', m: 'Opus', p: [26, 27], a: [14, 15], st: 'fc'},
+    {id: 'E5', t: 'Packaged build, every game type', k: 'int', m: 'Sonnet', p: [26, 29], a: [14, 15.5], st: 'fc'},
+    {id: 'E4', t: 'Fixes from reviews and end-to-end run', k: 'int', m: 'Opus', p: [27, 30], a: [15, 16.5], st: 'fc', crit: 1},
+    {id: 'E6', t: 'Final test run', k: 'int', m: 'Sonnet', p: [30, 31], a: [16.5, 17], st: 'fc', crit: 1},
+    {id: 'E7', t: 'Report, build instructions', k: 'int', m: 'Sonnet', p: [30, 31], a: [16.5, 17], st: 'fc'},
     {g: 'Your playtest and wave F · 4 agents'},
-    {id: 'G3', t: 'Playtest', k: 'you', s: 23, e: 24.5, crit: 1},
-    {id: 'F1', t: 'Feel of aim and stroke', k: 'ue', m: 'Opus', s: 24.5, e: 27.5, crit: 1},
-    {id: 'F2', t: 'Cameras', k: 'ue', m: 'Sonnet', s: 24.5, e: 27.5},
-    {id: 'F3', t: 'Look', k: 'ue', m: 'Sonnet', s: 24.5, e: 27.5},
-    {id: 'F4', t: 'Ball in hand, call shot', k: 'ue', m: 'Sonnet', s: 24.5, e: 27.5},
-    {id: 'G4', t: 'Acceptance', k: 'you', s: 27.5, e: 28},
-    {id: 'BUF', t: 'Buffer, 30 %', k: 'buf', s: 27.5, e: 35.5}
+    {id: 'G3', t: 'Playtest', k: 'you', p: [31, 32.5], a: [17, 18.5], st: 'fc', crit: 1},
+    {id: 'F1', t: 'Feel of aim and stroke', k: 'ue', m: 'Opus', p: [32.5, 35.5], a: [18.5, 21.5], st: 'fc', crit: 1},
+    {id: 'F2', t: 'Cameras', k: 'ue', m: 'Sonnet', p: [32.5, 35.5], a: [18.5, 21.5], st: 'fc'},
+    {id: 'F3', t: 'Look', k: 'ue', m: 'Sonnet', p: [32.5, 35.5], a: [18.5, 21.5], st: 'fc'},
+    {id: 'F4', t: 'Ball in hand, call shot', k: 'ue', m: 'Sonnet', p: [32.5, 35.5], a: [18.5, 21.5], st: 'fc'},
+    {id: 'BUF', t: 'Buffer, 30 % of the rest', k: 'buf', p: [35.5, 43.5], a: [21.5, 25.8], st: 'fc'},
+    {id: 'G4', t: 'Acceptance', k: 'you', p: [35.5, 36], a: [30, 30.5], st: 'fc'}
   ];
-  var fill = {py: 'var(--s-py)', ue: 'var(--s-ue)', int: 'var(--s-int)', you: 'var(--s-you)', buf: 'url(#hatch)'};
+  var col = {py: '#2a78d6', ue: '#eb6834', int: '#1baf7a', you: '#8a8984', buf: '#bdbcb6'};
   var who = {py: 'Python', ue: 'Unreal C++', int: 'Integration, review, tests', you: 'You', buf: 'Buffer'};
-  var days = ['Sat', 'Sun', 'Mon', 'Tue'];
+  var stName = {done: 'done', run: 'running; end is a forecast', fc: 'forecast'};
+  var days = ['Sat', 'Sun', 'Mon'];
   function fmt(t) {
-    var tot = 12 + t, d = Math.floor(tot / 24), h = tot - d * 24, hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+    var tot = 4 + t, d = Math.floor(tot / 24), h = tot - d * 24, hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+    if (mm === 60) { hh += 1; mm = 0; }
     return days[d] + ' ' + String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
   }
-  var W = 1060, L = 320, R = 1046, T0 = 0, T1 = 36, rowH = 20, top = 40;
+  function span(x) { return x ? fmt(x[0]) + ' – ' + fmt(x[1]) : '—'; }
+  var W = 1060, L = 300, R = 1046, T0 = 0, T1 = 44, rowH = 20, top = 44;
   var sx = function (t) { return L + (t - T0) / (T1 - T0) * (R - L); };
-  var H = top + rows.length * rowH + 10;
+  var H = top + rows.length * rowH + 6;
   var NS = 'http://www.w3.org/2000/svg';
   var svg = document.getElementById('gantt');
   svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
@@ -393,19 +439,25 @@
   var defs = document.createElementNS(NS, 'defs');
   defs.innerHTML = '<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(135)"><rect width="6" height="6" fill="#fff"/><rect width="3" height="6" fill="#d6d5d0"/></pattern>';
   svg.appendChild(defs);
-  el('rect', {x: sx(12), y: top - 6, width: sx(20) - sx(12), height: H - top, fill: 'var(--night)'});
-  el('text', {x: (sx(12) + sx(20)) / 2, y: H - 2, 'font-size': 12, fill: '#6b6a66', 'text-anchor': 'middle'}, 'night');
-  for (var t = 0; t <= 36; t += 2) {
-    el('line', {x1: sx(t), x2: sx(t), y1: top - 6, y2: H - 14, stroke: 'var(--grid)', 'stroke-width': 1});
-    var hr = (12 + t) % 24;
+  el('rect', {x: sx(20), y: top - 6, width: sx(28) - sx(20), height: H - top, fill: 'var(--night)'});
+  for (var t = 0; t <= T1; t += 2) {
+    el('line', {x1: sx(t), x2: sx(t), y1: top - 6, y2: H - 2, stroke: 'var(--grid)', 'stroke-width': 1});
+    var hr = (4 + t) % 24;
     el('text', {x: sx(t), y: top - 12, 'font-size': 12, fill: '#6b6a66', 'text-anchor': 'middle'}, String(hr).padStart(2, '0'));
-    if (hr === 0 || t === 0) {
-      el('text', {x: sx(t), y: top - 28, 'font-size': 12, 'font-weight': 600, fill: '#1d1d1b', 'text-anchor': t === 0 ? 'start' : t === 36 ? 'end' : 'middle'},
-        days[Math.floor((12 + t) / 24)] + (t === 0 ? ' 28 Nov' : t === 12 ? ' 29 Nov' : ' 30 Nov'));
-    }
   }
+  el('text', {x: sx(0), y: top - 30, 'font-size': 12, 'font-weight': 600, fill: '#1d1d1b', 'text-anchor': 'start'}, 'Sat 28 Nov');
+  el('text', {x: sx(20), y: top - 30, 'font-size': 12, 'font-weight': 600, fill: '#1d1d1b', 'text-anchor': 'middle'}, 'Sun 29 Nov');
+  el('text', {x: sx(44), y: top - 30, 'font-size': 12, 'font-weight': 600, fill: '#1d1d1b', 'text-anchor': 'end'}, 'Mon 30 Nov');
   var tip = document.getElementById('tip'), wrap = document.getElementById('gw');
   var tbl = document.getElementById('ptable');
+  function bar(x0, x1, y, c, done, buf) {
+    var w = Math.max(3, sx(x1) - sx(x0));
+    var a = {x: sx(x0), y: y + 3, width: w, height: 10, rx: 2.5};
+    if (buf) { a.fill = 'url(#hatch)'; a.stroke = '#9a9994'; a['stroke-width'] = 1; }
+    else if (done) { a.fill = c; }
+    else { a.fill = c; a['fill-opacity'] = 0.22; a.stroke = c; a['stroke-width'] = 1.2; }
+    el('rect', a);
+  }
   rows.forEach(function (r, i) {
     var y = top + i * rowH;
     if (r.g) {
@@ -413,14 +465,19 @@
       el('line', {x1: 0, x2: R, y1: y + 2, y2: y + 2, stroke: 'var(--line)', 'stroke-width': 1});
       return;
     }
-    el('text', {x: 14, y: y + 14, 'font-size': 12, 'font-weight': r.crit ? 600 : 400, fill: '#1d1d1b'}, r.id + '  ' + r.t);
-    var bar = el('rect', {x: sx(r.s), y: y + 4, width: Math.max(4, sx(r.e) - sx(r.s)), height: 12, rx: 3, fill: fill[r.k]});
-    if (r.k === 'buf') { bar.setAttribute('stroke', '#bdbcb6'); bar.setAttribute('stroke-width', '1'); }
-    var h = r.e - r.s;
+    el('text', {x: 14, y: y + 13, 'font-size': 12, 'font-weight': r.crit ? 600 : 400, fill: '#1d1d1b'}, r.id + '  ' + r.t);
+    if (r.p) el('rect', {x: sx(r.p[0]), y: y + 15, width: Math.max(3, sx(r.p[1]) - sx(r.p[0])), height: 3, rx: 1.5, fill: '#bdbcb6'});
+    var c = col[r.k];
+    if (r.k === 'buf') bar(r.a[0], r.a[1], y, c, false, true);
+    else if (r.st === 'done') bar(r.a[0], r.a[1], y, c, true);
+    else if (r.st === 'run') { bar(r.a[0], NOW, y, c, true); bar(NOW, r.a[1], y, c, false); }
+    else bar(r.a[0], r.a[1], y, c, false);
     var hit = el('rect', {x: 0, y: y, width: R, height: rowH, fill: 'transparent'});
     var html = '<b>' + r.id + ' ' + r.t + '</b><br>' + who[r.k] + (r.m ? ' · ' + r.m : '') +
-      '<br>' + fmt(r.s) + ' – ' + fmt(r.e) + ' · ' + h + ' h' +
-      (r.m ? '<br>≈' + (80 + 25 * h) + 'k tokens' : '') + (r.crit ? '<br>critical path' : '');
+      '<br>' + (r.st === 'done' ? 'Actual: ' : r.st === 'run' ? 'Since ' : 'Forecast: ') +
+      (r.st === 'run' ? fmt(r.a[0]) + ', end ~' + fmt(r.a[1]) : span(r.a)) +
+      '<br>Plan: ' + (r.p ? span(r.p) : 'not a separate step') +
+      (r.tok ? '<br>Tokens: ' + r.tok : '') + (r.crit ? '<br>critical path' : '');
     hit.addEventListener('mousemove', function (ev) {
       var b = wrap.getBoundingClientRect();
       tip.innerHTML = html; tip.style.display = 'block';
@@ -430,11 +487,13 @@
     });
     hit.addEventListener('mouseleave', function () { tip.style.display = 'none'; });
     var tr = document.createElement('tr');
-    [r.id, r.t, who[r.k] + (r.m ? ' · ' + r.m : ''), fmt(r.s), fmt(r.e), String(h)].forEach(function (c, j) {
-      var td = document.createElement('td'); td.textContent = c; if (j === 5) td.className = 'n'; tr.appendChild(td);
+    [r.id, r.t, who[r.k] + (r.m ? ' · ' + r.m : ''), span(r.p), span(r.a), stName[r.st]].forEach(function (cell) {
+      var td = document.createElement('td'); td.textContent = cell; tr.appendChild(td);
     });
     tbl.appendChild(tr);
   });
+  el('line', {x1: sx(NOW), x2: sx(NOW), y1: top - 6, y2: H - 2, stroke: '#1d1d1b', 'stroke-width': 1.5});
+  el('text', {x: sx(NOW) + 4, y: top - 30, 'font-size': 12, 'font-weight': 600, fill: '#1d1d1b'}, 'now 11:10');
 })();
 </script>
 </body>
