@@ -23,9 +23,9 @@ in section 9.
 units with a room and finer materials, D3 added the sounds of a shot, D4 contact shadows and
 the snooker pocket baskets; all three are merged into `unreal` with the settings page's audio
 part, and the game, the viewer and the frame export ran end to end again. The package
-reports: `plan/wave-d/D2.md`, `D3.md`, `D4.md`; what the merge changed and measured (frame
-times at a real 1920 x 1080, the first-frame GPU crashes) is in its commit messages
-(`git log 03a685c0..` on `unreal`).
+reports: `plan/wave-d/D2.md`, `D3.md`, `D4.md`; the whole wave, with the frame times at a
+real 1920 x 1080, the first-frame GPU crashes and the open points for wave E, in
+`plan/wave-d/SUMMARY.md`.
 
 ---
 
