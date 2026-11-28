@@ -69,6 +69,7 @@ namespace PtInputTest
 			Simple(Input->OnRequestBallInHand, TEXT("RequestBallInHand"));
 			Simple(Input->OnRequestCallShot, TEXT("RequestCallShot"));
 			Simple(Input->OnRequestPickBall, TEXT("RequestPickBall"));
+			Simple(Input->OnRequestLeave, TEXT("RequestLeave"));
 			Simple(Input->OnToggleParallel, TEXT("ToggleParallel"));
 		}
 

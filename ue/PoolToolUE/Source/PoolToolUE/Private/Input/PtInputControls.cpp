@@ -48,7 +48,7 @@ namespace PtInputKeyMapDetail
 			{C::PickBall, EKeys::Q, Aim | Call, TEXT("Cue a different ball (hold; release leaves)")},
 
 			{C::Confirm, EKeys::LeftMouseButton, Pointing, TEXT("Click: place the ball, take the ball or pocket")},
-			{C::Confirm, EKeys::Enter, Pointing, TEXT("Confirm (addition)")},
+			{C::Confirm, EKeys::Enter, Pointing | Watch, TEXT("Confirm; watching: go on after the game is over (addition)")},
 			{C::Orbit, EKeys::RightMouseButton, Pointing, TEXT("Hold + mouse: rotate the camera (addition)")},
 			{C::Pan, EKeys::MiddleMouseButton, Pointing, TEXT("Hold + mouse: pan (addition)")},
 

@@ -172,7 +172,8 @@ bool FPtPlayerControllerKeysTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("n in aim"), Recorder.Joined(), FString());
 
 	// pooltool's hold g: the press asks for ball in hand; the game switches the mode while g
-	// is held; a click places; releasing g leaves. Nothing starts or ends twice on the switch.
+	// is held; a click places; releasing g asks to leave. Nothing starts or ends twice on the
+	// switch of mapping contexts.
 	Input->OnRequestBallInHand.AddLambda([Input]() { Input->SetInputMode(EPtInputMode::BallInHand); });
 	Recorder.Reset();
 	Press(Controller, EKeys::G);
@@ -181,7 +182,7 @@ bool FPtPlayerControllerKeysTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("g still held"), Input->IsControlDown(EPtInputControl::BallInHand));
 	Tap(Controller, EKeys::LeftMouseButton);
 	Release(Controller, EKeys::G);
-	TestEqual(TEXT("hold g, click, release g"), Recorder.Joined(), FString(TEXT("RequestBallInHand,Confirm,Cancel")));
+	TestEqual(TEXT("hold g, click, release g"), Recorder.Joined(), FString(TEXT("RequestBallInHand,Confirm,RequestLeave")));
 
 	// The same key means another control in another mode: space pauses the playback.
 	Input->SetInputMode(EPtInputMode::Watch);

@@ -123,6 +123,7 @@ bool FPtInputKeyMapTest::RunTest(const FString& Parameters)
 		{EKeys::C, M::CallShot, C::CallShot},
 		{EKeys::Q, M::CallShot, C::PickBall},
 		{EKeys::LeftMouseButton, M::CallShot, C::Confirm},
+		{EKeys::Enter, M::Watch, C::Confirm},
 	};
 	for (const FExpect& Expect : Expected)
 	{
@@ -174,13 +175,11 @@ bool FPtInputEventsPerModeTest::RunTest(const FString& Parameters)
 	Expect(C::Shoot, {M::Aim}, TEXT("Shoot"));
 	Expect(C::PreviousShot, {M::Aim, M::Watch, M::Viewer}, TEXT("PreviousShot"));
 	Expect(C::NextShot, {M::Watch, M::Viewer}, TEXT("NextShot"));
+	// g, c, q in their own modes (entered by the game, not by a held key): nothing.
 	Expect(C::BallInHand, {M::Aim}, TEXT("RequestBallInHand"));
-	Expect(C::BallInHand, {M::BallInHand}, TEXT("Cancel"));
 	Expect(C::CallShot, {M::Aim}, TEXT("RequestCallShot"));
-	Expect(C::CallShot, {M::CallShot}, TEXT("Cancel"));
 	Expect(C::PickBall, {M::Aim}, TEXT("RequestPickBall"));
-	Expect(C::PickBall, {M::CallShot}, TEXT("Cancel"));
-	Expect(C::Confirm, {M::BallInHand, M::CallShot}, TEXT("Confirm"));
+	Expect(C::Confirm, {M::BallInHand, M::CallShot, M::Watch}, TEXT("Confirm"));
 	Expect(C::TogglePause, {M::Watch, M::Viewer}, TEXT("TogglePause"));
 	Expect(C::Faster, {M::Watch, M::Viewer}, TEXT("Faster"));
 	Expect(C::Slower, {M::Watch, M::Viewer}, TEXT("Slower"));
@@ -233,7 +232,24 @@ bool FPtInputEventsPerModeTest::RunTest(const FString& Parameters)
 	Input->SetControl(C::Confirm, true);
 	Input->SetControl(C::Confirm, false);
 	Input->SetControl(C::BallInHand, false);
-	TestEqual(TEXT("hold g, click, release g"), Recorder.Joined(), FString(TEXT("RequestBallInHand,Confirm,Cancel")));
+	TestEqual(TEXT("hold g, click, release g"), Recorder.Joined(), FString(TEXT("RequestBallInHand,Confirm,RequestLeave")));
+
+	// The same with q into call shot (pick ball); a release after the game already went back
+	// to aiming leaves nothing.
+	Input->SetInputMode(M::Aim);
+	Recorder.Reset();
+	Input->SetControl(C::PickBall, true);
+	Input->SetInputMode(M::CallShot);
+	Input->SetControl(C::PickBall, false);
+	Input->SetControl(C::CallShot, true);
+	Input->SetControl(C::CallShot, false);
+	Input->SetInputMode(M::Aim);
+	Input->SetControl(C::BallInHand, true);
+	Input->SetInputMode(M::BallInHand);
+	Input->SetInputMode(M::Aim);
+	Input->SetControl(C::BallInHand, false);
+	TestEqual(TEXT("hold q; tap c; g released back in aim"), Recorder.Joined(),
+		FString(TEXT("RequestPickBall,RequestLeave,RequestBallInHand")));
 
 	// A key held into a mode that does not have it is forgotten: no stuck elevation.
 	Input->SetInputMode(M::Aim);
@@ -272,16 +288,16 @@ bool FPtInputAimTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no orbit yaw in aim"), Log.OrbitYaw, 0.0);
 	TestEqual(TEXT("stroke changed once"), Recorder.StrokeChanges, 1);
 
-	// Mouse up lowers the camera: view pitch +5 per unit (rotate_sensitivity_y); phi stays.
+	// Mouse up lowers the camera: theta -5 per unit (rotate_sensitivity_y, C5's Orbit pitch); phi stays.
 	Frame(Input, FVector2D(0.0, 0.1));
 	TestNearlyEqual(TEXT("phi unchanged by mouse y"), Input->GetStroke().PhiDegrees, 88.1, Eps);
-	TestNearlyEqual(TEXT("camera pitch"), Log.OrbitPitch, 0.5, Eps);
+	TestNearlyEqual(TEXT("camera pitch"), Log.OrbitPitch, -0.5, Eps);
 
 	// Fine control: 2 per unit, no pitch.
 	Input->SetControl(C::Fine, true);
 	Frame(Input, FVector2D(0.1, 0.1));
 	TestNearlyEqual(TEXT("fine phi"), Input->GetStroke().PhiDegrees, 88.1 - 0.2, Eps);
-	TestNearlyEqual(TEXT("fine pitch"), Log.OrbitPitch, 0.5, Eps);
+	TestNearlyEqual(TEXT("fine pitch"), Log.OrbitPitch, -0.5, Eps);
 	Input->SetControl(C::Fine, false);
 
 	// j and k: 2 (fine 0.1) degrees per frame at pooltool's 45 frames per second.
@@ -314,7 +330,7 @@ bool FPtInputAimTest::RunTest(const FString& Parameters)
 	Frame(Input, FVector2D(0.1, 0.1));
 	TestNearlyEqual(TEXT("view: phi unchanged"), Input->GetStroke().PhiDegrees, PhiInView, Eps);
 	TestNearlyEqual(TEXT("view: orbit yaw"), Log.OrbitYaw, 1.9, Eps);
-	TestNearlyEqual(TEXT("view: orbit pitch"), Log.OrbitPitch, 0.5, Eps);
+	TestNearlyEqual(TEXT("view: orbit pitch"), Log.OrbitPitch, -0.5, Eps);
 
 	// Hold v in the view: pan 0.6 m per unit.
 	Input->SetControl(C::Move, true);
@@ -350,7 +366,7 @@ bool FPtInputAimTest::RunTest(const FString& Parameters)
 	Input->ResetCameraInputLog();
 	Input->SetControl(C::Head, true);
 	Frame(Input, FVector2D(0.5, -0.2));
-	TestNearlyEqual(TEXT("head pitch"), Log.OrbitPitch, -1.0, Eps);
+	TestNearlyEqual(TEXT("head pitch"), Log.OrbitPitch, 1.0, Eps);
 	TestNearlyEqual(TEXT("head keeps phi"), Input->GetStroke().PhiDegrees, PhiInView, Eps);
 	Input->SetControl(C::Head, false);
 
@@ -565,6 +581,19 @@ bool FPtInputStrokeTest::RunTest(const FString& Parameters)
 		100.0 * Tune::CueLengthMetres * Tune::BackstrokeFraction - MaxStepCm, 1e-9);
 	Input->SetControl(C::Stroke, false);
 	TestNearlyEqual(TEXT("release puts the cue back"), Input->GetStrokeDrawBackCm(), 0.0, Eps);
+
+	// The game leaves aim mid-stroke: the cue goes back to the ball, the camera is not touched
+	// (the game flow sets it up for the next phase), no shot.
+	Input->SetControl(C::Stroke, true);
+	Frame(Input, FVector2D(0.0, -0.1), Dt);
+	Input->ResetCameraInputLog();
+	Recorder.Reset();
+	Input->SetInputMode(EPtInputMode::Watch);
+	TestNearlyEqual(TEXT("cue back on leaving"), Input->GetStrokeDrawBackCm(), 0.0, Eps);
+	TestTrue(TEXT("draw back 0 reported"), Recorder.Draws.Num() == 1 && Recorder.Draws[0] == 0.0);
+	TestFalse(TEXT("no camera mode set on leaving"), Input->GetCameraInputLog().Mode.IsSet());
+	TestEqual(TEXT("no shot on leaving"), Recorder.Shots.Num(), 0);
+	TestTrue(TEXT("stroke stage left"), Input->GetAimStage() != EPtAimStage::Stroke);
 	return true;
 }
 
@@ -716,7 +745,7 @@ bool FPtInputPlaybackTest::RunTest(const FString& Parameters)
 		TestEqual(Name + TEXT("still during the downtime"), Log.NumOrbit, 0);
 		Frame(Input, FVector2D(0.1, 0.1), 0.2f);
 		TestNearlyEqual(Name + TEXT("orbit yaw"), Log.OrbitYaw, 1.9, Eps);
-		TestNearlyEqual(Name + TEXT("orbit pitch"), Log.OrbitPitch, 0.5, Eps);
+		TestNearlyEqual(Name + TEXT("orbit pitch"), Log.OrbitPitch, -0.5, Eps);
 
 		Input->SetControl(C::Zoom, true);
 		Frame(Input, FVector2D(0.0, 0.1));

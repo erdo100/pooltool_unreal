@@ -15,18 +15,18 @@
 //              Elevation never goes below C4's GetMinimumElevation and sticks to it within
 //              0.2 degrees, as pooltool's cue avoidance does.
 //   BallInHand / CallShot   the cursor is visible: OnPointerMoved with the point on the
-//              cloth, OnConfirm on a click; releasing g (c, q) or Esc gives OnCancel.
+//              cloth, OnConfirm on a click, OnCancel on Esc; releasing the g (c, q) whose
+//              press in Aim asked for the mode gives OnRequestLeave (pooltool's hold).
 //   Watch / Viewer   the mouse orbits the camera; space, arrows, r, n, p, z, Enter.
 //   Menu       Esc only.    None   nothing.
 //
-// Camera input goes to C5 (UPtCameraSubsystem), with these units:
-//   Orbit(DeltaYaw, DeltaPitch)   change of the view rotation in degrees, Unreal's FRotator
-//                                 sense (yaw + turns right, pitch + looks up).
+// Camera input goes to C5 (UPtCameraSubsystem), in C5's units (its report and header):
+//   Orbit(DeltaYaw, DeltaPitch)   degrees; yaw + turns the view right (mouse right), pitch +
+//                                 raises the camera (pooltool's theta; mouse up lowers it).
 //   Zoom(S)                       pooltool's zoom: camera distance times (1 - S); S > 0 closer.
-//   Pan(Delta)                    centimetres on the table: X to the right of the view, Y
-//                                 forward (the view direction projected onto the cloth).
-//   MoveFree(Delta)               free camera only: centimetres in the camera's frame
-//                                 (X forward, Y right, Z up).
+//   Pan(Delta)                    centimetres on the cloth: X to the right of the view, Y away
+//                                 from the camera.
+// C5 maps zoom and pan to flying in its free mode; aim mode turns the camera with SetAimYaw.
 
 #pragma once
 
@@ -56,10 +56,10 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FPtOnCameraSlotChoice, EPtCameraSlotAction 
 struct FPtCameraInputLog
 {
 	double OrbitYaw = 0.0;
+	/** Degrees the camera was raised (C5's Orbit pitch). */
 	double OrbitPitch = 0.0;
 	double Zoom = 0.0;
 	FVector2D Pan = FVector2D::ZeroVector;
-	FVector MoveFree = FVector::ZeroVector;
 	int32 NumOrbit = 0;
 	int32 NumZoom = 0;
 	int32 NumPan = 0;
@@ -105,7 +105,7 @@ public:
 	FPtOnPointer OnPointerMoved;
 	/** Confirm (click, Enter): place the ball, choose the ball or pocket. */
 	FPtOnInputEvent OnConfirm;
-	/** Back (Esc; releasing g, c or q in their modes): leave a mode, close the viewer, open the pause menu. */
+	/** Back (Esc): leave a mode, close the viewer, open the pause menu. */
 	FPtOnInputEvent OnCancel;
 	/** Watch and Viewer modes: next and previous shot, pause, rewind, faster, slower. */
 	FPtOnInputEvent OnNextShot;
@@ -131,6 +131,12 @@ public:
 	FPtOnInputEvent OnRequestCallShot;
 	/** Aim: q, the player wants to choose the ball to strike. */
 	FPtOnInputEvent OnRequestPickBall;
+	/**
+	 * pooltool's hold: g, c or q was pressed in Aim, the game switched to BallInHand or
+	 * CallShot while it was held, and now it is released there: back to aiming. Fires only
+	 * for that hold (not for a key tapped in a phase the game entered by itself).
+	 */
+	FPtOnInputEvent OnRequestLeave;
 	/** Viewer: Enter, parallel mode on or off. */
 	FPtOnInputEvent OnToggleParallel;
 	/** Watch and Viewer: the arrow keys held, every frame. */
@@ -238,7 +244,6 @@ private:
 	void CameraSetMode(EPtCameraMode CameraMode);
 	void CameraAimYaw();
 	void CameraFocusCueBall();
-	EPtCameraMode GetCameraMode() const;
 
 	EPtInputMode Mode = EPtInputMode::None;
 	FPtStroke Stroke;
@@ -251,6 +256,8 @@ private:
 	bool bCueVisible = false;
 	/** s was released since the last stroke struck. */
 	bool bStrokeArmed = true;
+	/** g, c or q pressed in Aim and still held (Count: none). */
+	EPtInputControl HeldRequest = EPtInputControl::Count;
 	double StrokeDrawBack = 0.0;
 	double StrokeClock = 0.0;
 	FPtStrokeRecording Recording;

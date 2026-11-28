@@ -102,6 +102,10 @@ void UPtInputSubsystem::SetInputMode(EPtInputMode InMode)
 			Down[Index] = false;
 		}
 	}
+	if (HeldRequest != EPtInputControl::Count && !IsControlDown(HeldRequest))
+	{
+		HeldRequest = EPtInputControl::Count;
+	}
 	if (SlotAction != EPtCameraSlotAction::None)
 	{
 		SlotAction = EPtCameraSlotAction::None;
@@ -180,6 +184,10 @@ void UPtInputSubsystem::SetControl(EPtInputControl Control, bool bDown)
 	if (!PtInput::IsControlInMode(Control, Mode))
 	{
 		Down[Index] = false;
+		if (Control == HeldRequest)
+		{
+			HeldRequest = EPtInputControl::Count;
+		}
 		return;
 	}
 	if (Down[Index] == bDown)
@@ -414,21 +422,13 @@ void UPtInputSubsystem::OnPressed(EPtInputControl Control)
 		}
 		break;
 	case C::BallInHand:
-		if (Mode == EPtInputMode::Aim)
-		{
-			OnRequestBallInHand.Broadcast();
-		}
-		break;
 	case C::CallShot:
-		if (Mode == EPtInputMode::Aim)
-		{
-			OnRequestCallShot.Broadcast();
-		}
-		break;
 	case C::PickBall:
+		// pooltool's hold: the press asks for the mode, the release of this press leaves it.
 		if (Mode == EPtInputMode::Aim)
 		{
-			OnRequestPickBall.Broadcast();
+			HeldRequest = Control;
+			(Control == C::BallInHand ? OnRequestBallInHand : Control == C::CallShot ? OnRequestCallShot : OnRequestPickBall).Broadcast();
 		}
 		break;
 	case C::TogglePause:
@@ -485,16 +485,16 @@ void UPtInputSubsystem::OnReleased(EPtInputControl Control)
 		OnToggleParallel.Broadcast();
 		break;
 	case C::BallInHand:
-		if (Mode == EPtInputMode::BallInHand)
-		{
-			OnCancel.Broadcast();
-		}
-		break;
 	case C::CallShot:
 	case C::PickBall:
-		if (Mode == EPtInputMode::CallShot)
+		if (HeldRequest == Control)
 		{
-			OnCancel.Broadcast();
+			HeldRequest = EPtInputControl::Count;
+			const EPtInputMode Requested = Control == C::BallInHand ? EPtInputMode::BallInHand : EPtInputMode::CallShot;
+			if (Mode == Requested)
+			{
+				OnRequestLeave.Broadcast();
+			}
 		}
 		break;
 	case C::CameraSave:
@@ -629,7 +629,7 @@ void UPtInputSubsystem::UpdateAim(float DeltaSeconds, const FVector2D& Look, flo
 	}
 	else if (Stage == EPtAimStage::Aim && IsControlDown(EPtInputControl::Head))
 	{
-		CameraOrbit(0.0, PtInputTuning::RotateSensitivityY * Mouse.Y);
+		CameraOrbit(0.0, -PtInputTuning::RotateSensitivityY * Mouse.Y);
 		AvoidCushions();
 		KeepCameraAboveCue();
 	}
@@ -651,7 +651,7 @@ void UPtInputSubsystem::UpdateAim(float DeltaSeconds, const FVector2D& Look, flo
 	}
 	else
 	{
-		CameraOrbit(PtInputTuning::RotateSensitivityX * Mouse.X, PtInputTuning::RotateSensitivityY * Mouse.Y);
+		CameraOrbit(PtInputTuning::RotateSensitivityX * Mouse.X, -PtInputTuning::RotateSensitivityY * Mouse.Y);
 		AvoidCushions();
 	}
 	CommitStroke(Before);
@@ -733,7 +733,7 @@ void UPtInputSubsystem::RotateAim(float DeltaSeconds, const FVector2D& Look)
 		const double SensitivityX = bFine ? PtInputTuning::RotateFineSensitivityX : PtInputTuning::RotateSensitivityX;
 		const double SensitivityY = bFine ? PtInputTuning::RotateFineSensitivityY : PtInputTuning::RotateSensitivityY;
 		Stroke.PhiDegrees = PtInputDetail::NormalisePhi(Stroke.PhiDegrees - SensitivityX * Look.X);
-		CameraOrbit(0.0, SensitivityY * Look.Y);
+		CameraOrbit(0.0, -SensitivityY * Look.Y);
 	}
 	if (Stroke.PhiDegrees != OldPhi)
 	{
@@ -771,7 +771,7 @@ void UPtInputSubsystem::KeepCameraAboveCue()
 	const double Wanted = Stroke.ThetaDegrees + PtInputTuning::MinCameraAboveCueDegrees;
 	if (CameraElevation < Wanted)
 	{
-		CameraOrbit(0.0, -(Wanted - CameraElevation));
+		CameraOrbit(0.0, Wanted - CameraElevation);
 	}
 }
 
@@ -879,7 +879,7 @@ void UPtInputSubsystem::UpdatePointing(const FVector2D& Look, float Wheel)
 	// Mouse motion arrives here only while a button is held (the cursor is free).
 	if (IsControlDown(EPtInputControl::Orbit))
 	{
-		CameraOrbit(PtInputTuning::RotateSensitivityX * Look.X, PtInputTuning::RotateSensitivityY * Look.Y);
+		CameraOrbit(PtInputTuning::RotateSensitivityX * Look.X, -PtInputTuning::RotateSensitivityY * Look.Y);
 	}
 	else if (IsControlDown(EPtInputControl::Pan))
 	{
@@ -906,7 +906,7 @@ void UPtInputSubsystem::UpdatePlaying(float DeltaSeconds, const FVector2D& Look,
 	}
 	else if (ModeSeconds > PtInputTuning::RotateDowntimeSeconds)
 	{
-		CameraOrbit(PtInputTuning::RotateSensitivityX * Mouse.X, PtInputTuning::RotateSensitivityY * Mouse.Y);
+		CameraOrbit(PtInputTuning::RotateSensitivityX * Mouse.X, -PtInputTuning::RotateSensitivityY * Mouse.Y);
 	}
 
 	// pooltool's shot_animation_task: rewind before fast forward, scaled by the playback speed.
@@ -946,20 +946,10 @@ void UPtInputSubsystem::CameraZoom(double S)
 	{
 		return;
 	}
-	UPtCameraSubsystem* Camera = GetWorld() != nullptr ? GetWorld()->GetSubsystem<UPtCameraSubsystem>() : nullptr;
-	if (GetCameraMode() == EPtCameraMode::Free)
-	{
-		const FVector Delta(S * 100.0, 0.0, 0.0);
-		CameraLog.MoveFree += Delta;
-		if (Camera != nullptr)
-		{
-			Camera->MoveFree(Delta);
-		}
-		return;
-	}
+	// C5 turns a zoom into flying forward in its free mode.
 	CameraLog.Zoom += S;
 	++CameraLog.NumZoom;
-	if (Camera != nullptr)
+	if (UPtCameraSubsystem* Camera = GetWorld() != nullptr ? GetWorld()->GetSubsystem<UPtCameraSubsystem>() : nullptr)
 	{
 		Camera->Zoom(static_cast<float>(S));
 	}
@@ -972,22 +962,11 @@ void UPtInputSubsystem::CameraPan(const FVector2D& LookDelta)
 		return;
 	}
 	// pooltool's move_fixation_via_mouse: 0.6 m per unit, mouse right to the right of the
-	// view, mouse up away from the camera.
+	// view, mouse up away from the camera. C5 turns it into flying right and up in free mode.
 	const FVector2D Centimetres = LookDelta * (PtInputTuning::MoveSensitivityMetres * 100.0);
-	UPtCameraSubsystem* Camera = GetWorld() != nullptr ? GetWorld()->GetSubsystem<UPtCameraSubsystem>() : nullptr;
-	if (GetCameraMode() == EPtCameraMode::Free)
-	{
-		const FVector Delta(0.0, Centimetres.X, Centimetres.Y);
-		CameraLog.MoveFree += Delta;
-		if (Camera != nullptr)
-		{
-			Camera->MoveFree(Delta);
-		}
-		return;
-	}
 	CameraLog.Pan += Centimetres;
 	++CameraLog.NumPan;
-	if (Camera != nullptr)
+	if (UPtCameraSubsystem* Camera = GetWorld() != nullptr ? GetWorld()->GetSubsystem<UPtCameraSubsystem>() : nullptr)
 	{
 		Camera->Pan(Centimetres);
 	}
@@ -1024,11 +1003,4 @@ void UPtInputSubsystem::CameraFocusCueBall()
 	{
 		Camera->SetFocus(Location);
 	}
-}
-
-EPtCameraMode UPtInputSubsystem::GetCameraMode() const
-{
-	const UWorld* World = GetWorld();
-	const UPtCameraSubsystem* Camera = World != nullptr ? World->GetSubsystem<UPtCameraSubsystem>() : nullptr;
-	return Camera != nullptr ? Camera->GetMode() : EPtCameraMode::Orbit;
 }

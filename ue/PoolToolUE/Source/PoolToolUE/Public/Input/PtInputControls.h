@@ -65,7 +65,7 @@ enum class EPtInputControl : uint8
 	CallShot,
 	/** q: Aim: ask to pick the ball to strike. Call shot (pick ball): releasing q leaves it. */
 	PickBall,
-	/** Left click or Enter (on release): OnConfirm (place the ball, take the ball or pocket). */
+	/** Left click or Enter (on release): OnConfirm (place the ball, take the ball or pocket); Enter also in Watch (game over). */
 	Confirm,
 	/** Hold the right mouse button and move the mouse: rotate the camera. Addition (the cursor is visible there). */
 	Orbit,
