@@ -20,11 +20,16 @@ instead of -nullrhi, no window), the gpu lock is held as well, and the default f
 PoolToolGpu (tests that need a GPU are named PoolToolGpu.<Area>.<Test>, so the headless
 run never picks them up).
 
+-Python <python.exe> sets POOLTOOL_PYTHON for the editor, so the link's server tests
+(PoolToolUE.Link.Server.*, C1) start the real ptserver with it; without it (or an
+inherited POOLTOOL_PYTHON) they skip with a warning. -Python venv takes the checkout's .venv.
+
 .EXAMPLE
 ue\tools\run_tests.ps1                                   # every PoolToolUE test
 ue\tools\run_tests.ps1 -Filter PoolToolUE.Playback       # one package's tests
 ue\tools\run_tests.ps1 -NoBuild -Filter PoolToolUE.Core.Units
 ue\tools\run_tests.ps1 -Gpu -Filter PoolToolGpu.Export    # rendering tests of one package
+ue\tools\run_tests.ps1 -Python venv                       # also the server tests with the real ptserver
 #>
 param(
     [string]$Filter = '',
@@ -33,6 +38,7 @@ param(
     [switch]$NoLock,
     [int]$TimeoutMinutes = 20,
     [int]$LockTimeoutSeconds = 7200,
+    [string]$Python = '',
     [string[]]$ExtraArgs = @()
 )
 
@@ -40,6 +46,13 @@ param(
 . (Join-Path $PSScriptRoot 'lock_lib.ps1')
 
 if ($Filter -eq '') { if ($Gpu) { $Filter = 'PoolToolGpu' } else { $Filter = 'PoolToolUE' } }
+if ($Python -eq 'venv') { $Python = Join-Path $PtRepoRoot '.venv\Scripts\python.exe' }
+if ($Python) {
+    if (-not (Test-Path -LiteralPath $Python)) { Write-Host "run_tests: no Python at $Python"; exit 3 }
+    # Through POOLTOOL_PYTHON, which only the link's server tests read: -PtPython would also
+    # override PtRuntimePaths for every other test (C10's path tests check that very rule).
+    $env:POOLTOOL_PYTHON = [IO.Path]::GetFullPath($Python)
+}
 $rhi = '-nullrhi'
 if ($Gpu) { $rhi = '-RenderOffscreen' }
 $runDir = New-PtDirectory (Join-Path $PtProjectDir ('Saved\Automation\' + (Get-PtStamp)))

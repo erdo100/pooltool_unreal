@@ -29,9 +29,11 @@ public:
 
 	virtual void Serialize(const TCHAR* Text, ELogVerbosity::Type /*Verbosity*/, const FName& /*Category*/) override
 	{
-		if (!bSeen && Text != nullptr && FCString::Strstr(Text, *Needle) != nullptr)
+		// The tool's own lines quote the wait text; they never count.
+		if (Text != nullptr && FCString::Strstr(Text, *Needle) != nullptr && FCString::Strstr(Text, TEXT("[Screenshot]")) == nullptr)
 		{
 			bSeen = true;
+			++SeenCount;
 		}
 	}
 
@@ -39,6 +41,8 @@ public:
 	virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
 
 	std::atomic<bool> bSeen{false};
+	/** How many lines contained the text (-PtShotEachLog). */
+	std::atomic<int32> SeenCount{0};
 
 private:
 	FString Needle;
@@ -63,7 +67,12 @@ void UPtScreenshotSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	FParse::Value(Cmd, TEXT("-PtShotCount="), Count);
 	FParse::Value(Cmd, TEXT("-PtShotInterval="), Interval);
 	FParse::Value(Cmd, TEXT("-PtShotTimeout="), Timeout);
+	bEachLog = FParse::Param(Cmd, TEXT("PtShotEachLog"));
 	Count = FMath::Max(1, Count);
+	// Announce before the watcher listens: the announcement contains the wait text and would
+	// otherwise satisfy the wait at once (found by C1, C8 and C14 in wave C).
+	UE_LOG(LogPoolTool, Log, TEXT("[Screenshot] %d shot(s) to %s, ready: %s, then %d frames and %.1f s"), Count, *Path,
+		WaitLog.IsEmpty() ? TEXT("world begun play") : *WaitLog, WaitFrames, WaitSeconds);
 	if (!WaitLog.IsEmpty())
 	{
 		Watcher = MakeShared<FPtLogWatcher>(WaitLog);
@@ -71,8 +80,6 @@ void UPtScreenshotSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	CaptureHandle = UGameViewportClient::OnScreenshotCaptured().AddUObject(this, &UPtScreenshotSubsystem::OnCaptured);
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UPtScreenshotSubsystem::Tick));
-	UE_LOG(LogPoolTool, Log, TEXT("[Screenshot] %d shot(s) to %s, ready: %s, then %d frames and %.1f s"), Count, *Path,
-		WaitLog.IsEmpty() ? TEXT("world begun play") : *WaitLog, WaitFrames, WaitSeconds);
 }
 
 void UPtScreenshotSubsystem::Deinitialize()
@@ -168,7 +175,8 @@ bool UPtScreenshotSubsystem::Tick(float DeltaTime)
 		FAssetCompilingManager::Get().GetNumRemainingAssets() > 0;
 #endif
 	const bool bWaited = FramesSinceTrigger >= WaitFrames && SecondsSinceTrigger >= WaitSeconds && !bCompiling;
-	const bool bIntervalOver = Shots == 0 || SecondsSinceLastShot >= Interval;
+	const bool bNextLine = bEachLog && Watcher.IsValid() && Watcher->SeenCount.load() > Shots;
+	const bool bIntervalOver = Shots == 0 || (bEachLog ? bNextLine : SecondsSinceLastShot >= Interval);
 	if (bWaited && bIntervalOver && bViewport)
 	{
 		bWaitingForCapture = true;
@@ -178,7 +186,8 @@ bool UPtScreenshotSubsystem::Tick(float DeltaTime)
 	}
 	else if (SecondsSinceTrigger > Timeout)
 	{
-		Finish(false, TEXT("shaders or assets were still compiling at the timeout"));
+		Finish(false, bCompiling ? TEXT("shaders or assets were still compiling at the timeout")
+			: FString::Printf(TEXT("%d of %d shot(s) taken at the timeout"), Shots, Count));
 	}
 	return true;
 }

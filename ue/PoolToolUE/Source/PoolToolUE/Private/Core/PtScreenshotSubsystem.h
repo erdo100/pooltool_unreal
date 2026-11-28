@@ -7,6 +7,9 @@
 //   -PtShotFrames=<n>           then wait this many frames (default 30)
 //   -PtShotSeconds=<s>          and at least this many seconds (default 2)
 //   -PtShotCount=<n>            number of shots (default 1), -PtShotInterval=<s> apart (default 1)
+//   -PtShotEachLog              with -PtShotWaitLog: instead of the interval, one shot at each
+//                               further log line with the wait text (wave D: the game's
+//                               autoplay logs "[Game] autoplay snapshot" during each shot)
 //   -PtShotViewTarget=<tag>     if nobody set a camera by then, view through the actor with this
 //                               tag (screenshot.ps1 passes PtDefaultCamera)
 //   -PtShotTimeout=<s>          give up waiting after this long (default 120)
@@ -47,6 +50,7 @@ private:
 	int32 Count = 1;
 	double Interval = 1.0;
 	double Timeout = 120.0;
+	bool bEachLog = false;
 
 	TSharedPtr<FPtLogWatcher> Watcher;
 	FTSTicker::FDelegateHandle TickerHandle;

@@ -11,7 +11,10 @@ condition holds (the log line -WaitLog, else the world has begun play; then -Wai
 frames and -WaitSeconds seconds, and no shader or asset still compiling), capture the
 game window through Slate so UMG widgets (HUD, menus) are in the picture, write the PNG(s),
 quit. If no package set a camera by then, it views through the level actor tagged
--ViewTarget (default PtDefaultCamera; '' to leave the camera alone).
+-ViewTarget (default PtDefaultCamera; '' to leave the camera alone). With -EachLog the
+shots after the first are taken at each further log line containing -WaitLog instead of
+-IntervalSeconds apart (the game's autoplay logs "[Game] autoplay snapshot" once while each
+shot plays and at its end).
 
 Holds a ue-build slot, then the gpu lock (like every tool, in this order). Builds the
 level first if Content/ has none (rebuild_assets.ps1). Exit code: 0 when every PNG exists
@@ -22,6 +25,7 @@ printed), 2 on the timeout, 3 when no lock slot came in time.
 ue\tools\screenshot.ps1 -Out C:\temp\level.png
 ue\tools\screenshot.ps1 -Out C:\temp\hud.png -WaitLog '[HUD] demo ready' -GameArgs '-PtMock -PtDemo=HUD'
 ue\tools\screenshot.ps1 -Out C:\temp\viewer.png -Count 3 -IntervalSeconds 0.5 -GameArgs '-PtMock -PtMode=viewer'
+ue\tools\screenshot.ps1 -Out C:\temp\game.png -WaitLog '[Game] autoplay snapshot' -EachLog -Count 7 -WaitSeconds 0 -WaitFrames 2 -TimeoutMinutes 15 -GameArgs '-PtAutoplay=5 -PtGameType=NINEBALL'
 & ue\tools\screenshot.ps1 -Out C:\temp\hud.png -- -PtMock -PtDemo=HUD     # in-process call: '--' works too
 #>
 [CmdletBinding(PositionalBinding = $false)]
@@ -34,6 +38,7 @@ param(
     [double]$WaitSeconds = 2,
     [int]$Count = 1,
     [double]$IntervalSeconds = 1,
+    [switch]$EachLog,
     [string]$ViewTarget = 'PtDefaultCamera',
     [string]$Map = '',
     [string]$GameArgs = '',
@@ -73,6 +78,7 @@ function Invoke-Screenshot {
         "-PtShotFrames=$WaitFrames", ('-PtShotSeconds=' + $WaitSeconds.ToString($inv)), "-PtShotCount=$Count",
         ('-PtShotInterval=' + $IntervalSeconds.ToString($inv)), ('-PtShotTimeout=' + ($TimeoutMinutes * 60 - 30)))
     if ($WaitLog) { $parts += ('-PtShotWaitLog="' + $WaitLog + '"') }
+    if ($EachLog) { $parts += '-PtShotEachLog' }
     if ($ViewTarget) { $parts += "-PtShotViewTarget=$ViewTarget" }
     $parts += ($extra | ForEach-Object { Format-PtArgument $_ })
     $argLine = $parts -join ' '
