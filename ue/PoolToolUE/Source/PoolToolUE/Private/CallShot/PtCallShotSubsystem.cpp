@@ -294,12 +294,17 @@ void UPtCallShotSubsystem::OnPointerMoved(const FVector& WorldPoint)
 
 void UPtCallShotSubsystem::OnCancelRequested()
 {
-	// Esc leaves the pocket choice for the ball choice; leaving the phase is C9's business.
+	// Esc leaves the pocket choice for the ball choice; leaving the phase is C9's business,
+	// so at the ball choice Esc is handed on as OnBackOut (C9 pauses on it).
 	if (Stage == EPtCallShotStage::Pocket)
 	{
 		ResetChoice();
 		Stage = EPtCallShotStage::Ball;
 		UpdateMarker();
+	}
+	else if (Stage == EPtCallShotStage::Ball)
+	{
+		OnBackOut.Broadcast();
 	}
 }
 

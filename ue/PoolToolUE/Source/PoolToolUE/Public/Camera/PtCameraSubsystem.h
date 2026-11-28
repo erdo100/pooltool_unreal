@@ -140,6 +140,11 @@ private:
 	FTransform RigTransform(const FRig& Rig) const;
 	float CurrentAspect() const;
 	void RefreshFov();
+	/**
+	 * Wave D (C3's request): hide the table's lamp mesh while the camera is above it
+	 * (lights_height), where it would block the view of the table; show it otherwise.
+	 */
+	void UpdateLampVisibility();
 	void EnsureViewTarget();
 	bool Tick(float DeltaSeconds);
 	void FitRigToTable(FRig& Rig, double Theta, double Yaw) const;

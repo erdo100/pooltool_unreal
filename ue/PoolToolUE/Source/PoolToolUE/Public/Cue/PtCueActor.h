@@ -52,6 +52,12 @@ public:
 	/** Stroke offset in metres: distance the stick is drawn back along its axis (negative in the follow-through). */
 	double GetStrokeOffset() const { return StrokeOffset; }
 
+	/**
+	 * Draw the posed stick back along its axis by Metres (0: at the ball), for the player's
+	 * own stroke (C8's OnStrokeDraw). Ignored while a strike animation runs.
+	 */
+	void SetDrawBack(double Metres);
+
 	/** The tip in world centimetres (the actor's location). */
 	FVector GetTipLocation() const { return GetActorLocation(); }
 

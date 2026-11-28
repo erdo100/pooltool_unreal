@@ -4,6 +4,7 @@
 
 #include "Core/PtLog.h"
 #include "Menu/PtGameSetupModel.h"
+#include "Table/PtTableSubsystem.h"
 #include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
@@ -71,6 +72,7 @@ void UPtUserSettings::Sanitize()
 	Graphics.MaxFps = ClampFrameRate(Graphics.MaxFps);
 	Graphics.InactiveFps = ClampFrameRate(Graphics.InactiveFps);
 	Graphics.CaromTableStyle = Graphics.CaromTableStyle.TrimStartAndEnd();
+	CaromCloth = CaromCloth.TrimStartAndEnd();
 	Gameplay.GameType = Gameplay.GameType.TrimStartAndEnd();
 	Gameplay.TableName = Gameplay.TableName.TrimStartAndEnd();
 	for (FString& Name : Gameplay.Players)
@@ -93,7 +95,7 @@ void UPtUserSettings::ResetPoolToolDefaults()
 	bAdvancedShader = true;
 	bLighting = true;
 	bPhysicallyBased = true;
-	ClothColour = EPtClothColour::TournamentBlue;
+	CaromCloth.Reset();
 }
 
 int32 UPtUserSettings::GetShadowQualityLevel() const
@@ -141,33 +143,21 @@ FName UPtUserSettings::GetCaromStyleName() const
 	return Graphics.CaromTableStyle.IsEmpty() ? FName() : FName(*Graphics.CaromTableStyle);
 }
 
-FPtRgb UPtUserSettings::ClothRgb(EPtClothColour Colour)
+FName UPtUserSettings::GetCaromClothName() const
 {
-	FPtRgb Rgb;
-	switch (Colour)
-	{
-	case EPtClothColour::TournamentGreen:
-		Rgb.R = 0.05;
-		Rgb.G = 0.36;
-		Rgb.B = 0.20;
-		break;
-	case EPtClothColour::TournamentBlue:
-	default:
-		// ptserver's default carom cloth (ptserver/geometry.py CLOTH_COLOR).
-		Rgb.R = 0.07;
-		Rgb.G = 0.30;
-		Rgb.B = 0.55;
-		break;
-	}
-	return Rgb;
+	return CaromCloth.IsEmpty() ? FName() : FName(*CaromCloth);
 }
 
-void UPtUserSettings::ApplyClothColour(FPtTableGeometry& Geometry) const
+void UPtUserSettings::ApplyCaromLook(UPtTableSubsystem& Tables) const
 {
-	if (Geometry.Carom.IsSet())
+	const TArray<FName> Styles = Tables.GetCaromStyles();
+	const FName Style = GetCaromStyleName();
+	if (Styles.Num() > 0)
 	{
-		Geometry.Carom->Cloth = ClothRgb(ClothColour);
+		Tables.SetCaromStyle(!Style.IsNone() && Styles.Contains(Style) ? Style : Styles[0]);
 	}
+	const FName Cloth = GetCaromClothName();
+	Tables.SetCaromCloth(!Cloth.IsNone() && Tables.GetCaromCloths().Contains(Cloth) ? Cloth : FName());
 }
 
 void UPtUserSettings::ApplyGraphicsToEngine()

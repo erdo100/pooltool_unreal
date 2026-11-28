@@ -345,6 +345,19 @@ void UPtMenuSubsystem::DisplayChanged()
 	}
 }
 
+void UPtMenuSubsystem::SetNotice(const FString& Text)
+{
+	if (Notice == Text)
+	{
+		return;
+	}
+	Notice = Text;
+	if (GetCurrentPage() == EPtMenuPage::Main)
+	{
+		RefreshPage();
+	}
+}
+
 void UPtMenuSubsystem::RefreshPage()
 {
 	if (Widget != nullptr)

@@ -385,8 +385,13 @@ bool FPtGameFlowWholeGameTest::RunTest(const FString& GameType)
 		TestEqual(TEXT("call shot: input mode"), Name(H.Input->GetInputMode()), Name(EPtInputMode::CallShot));
 		H.Flow->Shoot(H.Stroke(2.0, 10.0));
 		TestEqual(TEXT("no shot before the call"), H.NumShootRequests(), 3);
+		// Wave D: Esc at C12's ball stage (nothing to step back from) comes back as C12's
+		// OnBackOut and opens the pause menu; C12 stays active under it.
 		H.Input->OnCancel.Broadcast();
-		PT_EXPECT_PHASE(H, EPtGamePhase::CallShot, TEXT("Esc during the call is C12's"));
+		PT_EXPECT_PHASE(H, EPtGamePhase::Paused, TEXT("Esc at the ball stage pauses"));
+		TestTrue(TEXT("C12 active under the pause menu"), H.CallShot->IsActive());
+		H.Menu->OnResume.Broadcast();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::CallShot, TEXT("resumed into the call"));
 		const FPtState& State = H.State();
 		const FString Ball = State.LegalTargets.Num() > 0 ? State.LegalTargets[0] : FString();
 		const FString Pocket = State.Table.IsSet() && State.Table->Pockets.Num() > 0 ? State.Table->Pockets[0].Id : FString();

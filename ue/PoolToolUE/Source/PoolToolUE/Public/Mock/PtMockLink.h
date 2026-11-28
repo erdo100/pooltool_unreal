@@ -114,6 +114,8 @@ public:
 private:
 	bool Tick(float DeltaTime);
 	void Queue(TFunction<void()> Action);
+	/** Queue the answer to a request; Fail delivers it as an error instead (a connection loss, wave D). */
+	void QueueAnswer(TFunction<void()> Action, TFunction<void(const FString& /*Code*/, const FString& /*Message*/)> Fail);
 	void SetStatus(EPtLinkStatus NewStatus);
 	bool LoadGameData(FString& OutError);
 	/** Request checks shared by every game-mode request; returns false and queues the error answer. */
@@ -146,7 +148,13 @@ private:
 	TArray<FPtShoot> ShootRequests;
 
 	TOptional<FPtError> NextFailure;
-	TArray<TFunction<void()>> Pending;
+	struct FPending
+	{
+		TFunction<void()> Action;
+		/** Set for the answer to a request: SimulateConnectionLoss fails it with Disconnected. */
+		TFunction<void(const FString&, const FString&)> Fail;
+	};
+	TArray<FPending> Pending;
 	bool bAutoFlush = true;
 	bool bAutoRequest = false;
 	int64 NextRequestId = 1;

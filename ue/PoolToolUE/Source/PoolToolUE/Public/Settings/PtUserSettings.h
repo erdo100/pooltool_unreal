@@ -25,13 +25,7 @@
 
 #include "PtUserSettings.generated.h"
 
-/** The cloth colours of the carom tables (ClothColour). */
-UENUM()
-enum class EPtClothColour : uint8
-{
-	TournamentBlue,
-	TournamentGreen,
-};
+class UPtTableSubsystem;
 
 UCLASS(Config = GameUserSettings, ConfigDoNotCheckDefaults)
 class POOLTOOLUE_API UPtUserSettings : public UGameUserSettings
@@ -79,9 +73,13 @@ public:
 	UPROPERTY(Config)
 	bool bPhysicallyBased = true;
 
-	/** Cloth of the carom tables. */
+	/**
+	 * Cloth of the carom tables: one of C3's cloths (UPtTableSubsystem::GetCaromCloths:
+	 * blue, green, grey); empty: the style's own cloth. Wave D replaced C7's own colour
+	 * (written into the geometry), which C3's styled table does not read.
+	 */
 	UPROPERTY(Config)
-	EPtClothColour ClothColour = EPtClothColour::TournamentBlue;
+	FString CaromCloth;
 
 	/** Clamp every value to what the menu offers and the engine accepts. */
 	void Sanitize();
@@ -101,8 +99,16 @@ public:
 	/** The carom style to give UPtTableSubsystem::SetCaromStyle (None: the table's default). */
 	FName GetCaromStyleName() const;
 
-	/** Put the chosen cloth colour into a carom table's geometry before SpawnTable. No effect on pool tables. */
-	void ApplyClothColour(FPtTableGeometry& Geometry) const;
+	/** The carom cloth to give UPtTableSubsystem::SetCaromCloth (None: the style's own). */
+	FName GetCaromClothName() const;
+
+	/**
+	 * Give the table subsystem the saved carom style and cloth (C9 calls it before
+	 * SpawnTable; the settings page calls it on a change, and C3 rebuilds a shown table).
+	 * An unknown style falls back to the first (default) style, an unknown cloth to the
+	 * style's own.
+	 */
+	void ApplyCaromLook(UPtTableSubsystem& Tables) const;
 
 	/** Frame rate limit as the engine takes it: 0 unlimited, otherwise 5 to 1000. */
 	static int32 ClampFrameRate(int32 Fps);
@@ -112,9 +118,6 @@ public:
 
 	/** sg.ShadingQuality for these settings (0 without the advanced shader, at least 2 when physically based). */
 	int32 GetShadingQualityLevel() const;
-
-	/** The RGB (0 to 1) of a cloth colour. */
-	static FPtRgb ClothRgb(EPtClothColour Colour);
 
 	/** The frame rate limit that applies now: Graphics.MaxFps when active, Graphics.InactiveFps otherwise. */
 	int32 GetEffectiveFps(bool bWindowActive) const;

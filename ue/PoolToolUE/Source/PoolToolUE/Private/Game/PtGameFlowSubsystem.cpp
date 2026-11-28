@@ -88,6 +88,10 @@ void UPtGameFlowSubsystem::StartGame(const FPtNewGame& Request)
 	bInGame = true;
 	bAwaitingNewGame = true;
 	NewGameRequest = Request;
+	if (UPtMenuSubsystem* Menu = Sub<UPtMenuSubsystem>())
+	{
+		Menu->SetNotice(FString()); // the reason the last game ended is old news now
+	}
 	if (UPtHudSubsystem* Hud = Sub<UPtHudSubsystem>())
 	{
 		if (const UPtUserSettings* Settings = UPtUserSettings::Get())
@@ -302,6 +306,7 @@ void UPtGameFlowSubsystem::EndFlow()
 		return;
 	}
 	StopStrikeTimeout();
+	StopAutoplay();
 	UnbindPackages();
 	if (bWatchingFocus && FSlateApplication::IsInitialized())
 	{
@@ -717,7 +722,12 @@ bool UPtGameFlowSubsystem::NeedsBallInHand() const
 
 bool UPtGameFlowSubsystem::NeedsCall() const
 {
-	return State.IsSet() && State->bCallShot && !bCallDone && !(State->BallCall.IsSet() && State->PocketCall.IsSet());
+	if (!State.IsSet() || !State->bCallShot)
+	{
+		return false;
+	}
+	// c in Aim asks for the call again although one is made (C8's OnRequestCallShot).
+	return bCallRequested || (!bCallDone && !(State->BallCall.IsSet() && State->PocketCall.IsSet()));
 }
 
 bool UPtGameFlowSubsystem::NeedsPick() const
@@ -816,6 +826,7 @@ void UPtGameFlowSubsystem::ResetGame()
 	bLinkLost = false;
 	bBallInHandDone = false;
 	bCallDone = false;
+	bCallRequested = false;
 	bPickDone = false;
 	PickedCueBall.Reset();
 	bShotInFlight = false;
@@ -871,6 +882,11 @@ void UPtGameFlowSubsystem::ApplyState(const FPtState& NewState, bool bAfterShot)
 		if (bNewTable)
 		{
 			Tables->ClearTable();
+			// C3's carom style and cloth from the settings (C7), before the table is built.
+			if (const UPtUserSettings* Settings = UPtUserSettings::Get())
+			{
+				Settings->ApplyCaromLook(*Tables);
+			}
 			Tables->SpawnTable(NewState.TableName, NewState.Table.GetValue());
 			if (UPtCameraSubsystem* Camera = Sub<UPtCameraSubsystem>())
 			{
@@ -891,6 +907,7 @@ void UPtGameFlowSubsystem::ApplyState(const FPtState& NewState, bool bAfterShot)
 		bBallInHandDone = false;
 	}
 	bCallDone = false; // the state carries the call itself (ball_call, pocket_call)
+	bCallRequested = false;
 	if (bNewTurn || Previous->Cueable != Next.Cueable || Previous->CueBall != Next.CueBall)
 	{
 		bPickDone = false;
@@ -1138,7 +1155,7 @@ void UPtGameFlowSubsystem::HandleNewGameReply(int32 InGeneration, const TPtReply
 		bInGame = false;
 		Refresh(); // back to the menu
 		ResetGame();
-		Message = Text; // for C7 to show; the HUD is hidden in the menu
+		NoteForMenu(Text);
 		return;
 	}
 	bAwaitingNewGame = false;
@@ -1375,7 +1392,20 @@ void UPtGameFlowSubsystem::GiveUpGame(const FString& Reason)
 {
 	UE_LOG(LogPoolTool, Warning, TEXT("[Game] %s"), *Reason);
 	QuitToMenu();
-	Message = Reason; // for C7; the HUD is hidden in the menu
+	NoteForMenu(Reason);
+	if (bAutoplay)
+	{
+		FinishAutoplay(Reason);
+	}
+}
+
+void UPtGameFlowSubsystem::NoteForMenu(const FString& Text)
+{
+	Message = Text; // GetMessage(); the HUD is hidden in the menu
+	if (UPtMenuSubsystem* Menu = Sub<UPtMenuSubsystem>())
+	{
+		Menu->SetNotice(Text);
+	}
 }
 
 // ------------------------------------------------------------------------------------------
@@ -1408,6 +1438,16 @@ void UPtGameFlowSubsystem::BindPackages()
 		Input->OnFaster.AddUObject(this, &UPtGameFlowSubsystem::HandleFaster);
 		Input->OnSlower.AddUObject(this, &UPtGameFlowSubsystem::HandleSlower);
 		Input->OnToggleHelp.AddUObject(this, &UPtGameFlowSubsystem::HandleToggleHelp);
+		// C8's additions (wave D): pooltool's g, c, q holds, a in Watch, scrubbing, the cue.
+		Input->OnRequestBallInHand.AddUObject(this, &UPtGameFlowSubsystem::HandleRequestBallInHand);
+		Input->OnRequestCallShot.AddUObject(this, &UPtGameFlowSubsystem::HandleRequestCallShot);
+		Input->OnRequestPickBall.AddUObject(this, &UPtGameFlowSubsystem::HandleRequestPickBall);
+		Input->OnRequestLeave.AddUObject(this, &UPtGameFlowSubsystem::HandleRequestLeave);
+		Input->OnRequestAim.AddUObject(this, &UPtGameFlowSubsystem::HandleRequestAim);
+		Input->OnScrub.AddUObject(this, &UPtGameFlowSubsystem::HandleScrub);
+		Input->OnCueVisibilityChanged.AddUObject(this, &UPtGameFlowSubsystem::HandleCueVisibilityChanged);
+		Input->OnStrokeDraw.AddUObject(this, &UPtGameFlowSubsystem::HandleStrokeDraw);
+		// OnUndoShot stays unbound: the protocol has no undo.
 	}
 	if (UPtBallInHandSubsystem* BallInHand = Sub<UPtBallInHandSubsystem>())
 	{
@@ -1418,6 +1458,7 @@ void UPtGameFlowSubsystem::BindPackages()
 	{
 		CallShot->OnCalled.AddUObject(this, &UPtGameFlowSubsystem::HandleShotCalled);
 		CallShot->OnPicked.AddUObject(this, &UPtGameFlowSubsystem::HandleCueBallPicked);
+		CallShot->OnBackOut.AddUObject(this, &UPtGameFlowSubsystem::HandleCallShotBackOut);
 	}
 	if (UPtPlaybackSubsystem* Playback = Sub<UPtPlaybackSubsystem>())
 	{
@@ -1452,6 +1493,14 @@ void UPtGameFlowSubsystem::UnbindPackages()
 		Input->OnFaster.RemoveAll(this);
 		Input->OnSlower.RemoveAll(this);
 		Input->OnToggleHelp.RemoveAll(this);
+		Input->OnRequestBallInHand.RemoveAll(this);
+		Input->OnRequestCallShot.RemoveAll(this);
+		Input->OnRequestPickBall.RemoveAll(this);
+		Input->OnRequestLeave.RemoveAll(this);
+		Input->OnRequestAim.RemoveAll(this);
+		Input->OnScrub.RemoveAll(this);
+		Input->OnCueVisibilityChanged.RemoveAll(this);
+		Input->OnStrokeDraw.RemoveAll(this);
 	}
 	if (UPtBallInHandSubsystem* BallInHand = Sub<UPtBallInHandSubsystem>())
 	{
@@ -1462,6 +1511,7 @@ void UPtGameFlowSubsystem::UnbindPackages()
 	{
 		CallShot->OnCalled.RemoveAll(this);
 		CallShot->OnPicked.RemoveAll(this);
+		CallShot->OnBackOut.RemoveAll(this);
 	}
 	if (UPtPlaybackSubsystem* Playback = Sub<UPtPlaybackSubsystem>())
 	{
@@ -1506,6 +1556,12 @@ void UPtGameFlowSubsystem::HandleStrokeChanged(const FPtStroke& Stroke)
 	{
 		Cue->SetStroke(Stroke, Location, RadiusCm); // poses and shows it
 		bCueShown = true;
+		// pooltool hides the cue in the view (v) unless b, e or x is held (C8 says when).
+		const UPtInputSubsystem* Input = Sub<UPtInputSubsystem>();
+		if (Input != nullptr && Input->GetInputMode() == EPtInputMode::Aim && !Input->WantsCueVisible())
+		{
+			Cue->SetCueVisible(false);
+		}
 	}
 	if (UPtHudSubsystem* Hud = Sub<UPtHudSubsystem>())
 	{
@@ -1649,6 +1705,10 @@ void UPtGameFlowSubsystem::HandleToggleHelp()
 
 void UPtGameFlowSubsystem::HandleBallPlaced(const FPtPlaceCueBallAck& Ack)
 {
+	if (bAutoplay && Ack.bOk)
+	{
+		++AutoplayPlacements;
+	}
 	if (!Ack.bOk)
 	{
 		AddLog(FString::Printf(TEXT("The ball cannot go there: %s"), *Ack.Reason));
@@ -1670,6 +1730,7 @@ void UPtGameFlowSubsystem::HandleShotCalled(const FString& Ball, const FString& 
 	State->BallCall = Ball;
 	State->PocketCall = Pocket;
 	bCallDone = true;
+	bCallRequested = false;
 	if (UPtHudSubsystem* Hud = Sub<UPtHudSubsystem>())
 	{
 		Hud->SetState(State.GetValue());
@@ -1698,4 +1759,152 @@ void UPtGameFlowSubsystem::HandlePlaybackFinished()
 void UPtGameFlowSubsystem::HandleWindowActivation(const bool bActive)
 {
 	NotifyWindowFocus(bActive);
+}
+
+// ------------------------------------------------------------------------------------------
+// Wave D: C8's added events and C12's back-out
+
+void UPtGameFlowSubsystem::HandleRequestBallInHand()
+{
+	// g in Aim: move the ball again, when the state gives ball in hand this turn.
+	if (bPaused || EnteredPhase != EPtGamePhase::Aiming || !State.IsSet() || !bBallInHandDone)
+	{
+		return;
+	}
+	bBallInHandDone = false;
+	if (NeedsBallInHand())
+	{
+		Refresh();
+	}
+	else
+	{
+		bBallInHandDone = true; // no ball in hand now: ignored, as pooltool does
+	}
+}
+
+void UPtGameFlowSubsystem::HandleRequestCallShot()
+{
+	// c in Aim: call again (a call shot game whose call is made).
+	if (bPaused || EnteredPhase != EPtGamePhase::Aiming || !State.IsSet() || !State->bCallShot)
+	{
+		return;
+	}
+	bCallRequested = true;
+	Refresh();
+}
+
+void UPtGameFlowSubsystem::HandleRequestPickBall()
+{
+	// q in Aim: choose the ball to strike again, when there is a choice.
+	if (bPaused || EnteredPhase != EPtGamePhase::Aiming || !State.IsSet() || !bPickDone)
+	{
+		return;
+	}
+	bPickDone = false;
+	if (NeedsPick())
+	{
+		Refresh();
+	}
+	else
+	{
+		bPickDone = true;
+	}
+}
+
+void UPtGameFlowSubsystem::HandleRequestLeave()
+{
+	// The g, c or q that asked for the phase was released: back to aiming (pooltool's hold).
+	if (bPaused || !bInGame)
+	{
+		return;
+	}
+	switch (EnteredPhase)
+	{
+	case EPtGamePhase::BallInHand:
+	{
+		const UPtBallInHandSubsystem* BallInHand = Sub<UPtBallInHandSubsystem>();
+		if (BallInHand != nullptr && BallInHand->GetStage() == EPtBallInHandStage::Waiting)
+		{
+			return; // a placement is in flight: its answer decides (C8's open point)
+		}
+		if (IsCueBallOnTable())
+		{
+			bBallInHandDone = true; // play the ball where it lies
+			Refresh();
+		}
+		break;
+	}
+	case EPtGamePhase::CallShot:
+		bCallRequested = false; // a call made before stays; without one the phase stays
+		Refresh();
+		break;
+	case EPtGamePhase::PickBall:
+		bPickDone = true; // keep the ball picked before, else state.cue_ball
+		Refresh();
+		break;
+	default:
+		break;
+	}
+}
+
+void UPtGameFlowSubsystem::HandleRequestAim()
+{
+	// a in Watch: end the playback and take the next shot.
+	if (!bPaused && EnteredPhase == EPtGamePhase::Watching)
+	{
+		SkipWatching();
+	}
+}
+
+void UPtGameFlowSubsystem::HandleScrub(double PlaybackSeconds)
+{
+	UPtPlaybackSubsystem* Playback = Sub<UPtPlaybackSubsystem>();
+	if (bPaused || EnteredPhase != EPtGamePhase::Watching || Playback == nullptr || !Playback->HasShot())
+	{
+		return;
+	}
+	Playback->Seek(FMath::Clamp(Playback->GetTime() + PlaybackSeconds, 0.0, Playback->GetEndTime()));
+}
+
+void UPtGameFlowSubsystem::HandleCueVisibilityChanged(bool bVisible)
+{
+	if (bPaused || EnteredPhase != EPtGamePhase::Aiming)
+	{
+		return;
+	}
+	if (bVisible)
+	{
+		if (const UPtInputSubsystem* Input = Sub<UPtInputSubsystem>())
+		{
+			HandleStrokeChanged(Input->GetStroke()); // poses and shows it
+		}
+	}
+	else if (bCueShown)
+	{
+		if (UPtCueSubsystem* Cue = Sub<UPtCueSubsystem>())
+		{
+			Cue->SetCueVisible(false);
+		}
+	}
+}
+
+void UPtGameFlowSubsystem::HandleStrokeDraw(double DrawBackCm)
+{
+	if (bPaused || EnteredPhase != EPtGamePhase::Aiming || !bCueShown)
+	{
+		return;
+	}
+	if (UPtCueSubsystem* Cue = Sub<UPtCueSubsystem>())
+	{
+		Cue->SetDrawBack(DrawBackCm);
+	}
+}
+
+void UPtGameFlowSubsystem::HandleCallShotBackOut()
+{
+	// Esc at C12's ball stage: nothing to step back from, so the pause menu (as in aiming).
+	if (!bPaused && bInGame && EnteredPhase == EPtGamePhase::CallShot)
+	{
+		SetPaused(true);
+	}
 }

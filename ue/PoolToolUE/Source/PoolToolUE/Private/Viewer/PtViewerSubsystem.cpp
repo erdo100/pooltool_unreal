@@ -13,6 +13,7 @@
 #include "Link/PtLinkSubsystem.h"
 #include "Misc/CommandLine.h"
 #include "Playback/PtPlaybackSubsystem.h"
+#include "Settings/PtUserSettings.h"
 #include "Table/PtTableSubsystem.h"
 #include "Viewer/PtViewerWidget.h"
 
@@ -118,7 +119,27 @@ void UPtViewerSubsystem::BindToInput()
 	Input->OnFaster.AddUObject(this, &UPtViewerSubsystem::Faster);
 	Input->OnSlower.AddUObject(this, &UPtViewerSubsystem::Slower);
 	Input->OnCancel.AddUObject(this, &UPtViewerSubsystem::Close);
+	// Wave D: C8's added viewer events (Enter toggles parallel mode, the arrows scrub).
+	Input->OnToggleParallel.AddUObject(this, &UPtViewerSubsystem::ToggleParallel);
+	Input->OnScrub.AddUObject(this, &UPtViewerSubsystem::Scrub);
 	bInputBound = true;
+}
+
+void UPtViewerSubsystem::ToggleParallel()
+{
+	if (bOpen)
+	{
+		SetParallel(!bParallel);
+	}
+}
+
+void UPtViewerSubsystem::Scrub(double PlaybackSeconds)
+{
+	UPtPlaybackSubsystem* Playback = bOpen && GetWorld() != nullptr ? GetWorld()->GetSubsystem<UPtPlaybackSubsystem>() : nullptr;
+	if (Playback != nullptr && Playback->HasShot())
+	{
+		Playback->Seek(FMath::Clamp(Playback->GetTime() + PlaybackSeconds, 0.0, Playback->GetEndTime()));
+	}
 }
 
 void UPtViewerSubsystem::Deinitialize()
@@ -139,6 +160,8 @@ void UPtViewerSubsystem::Deinitialize()
 			Input->OnFaster.RemoveAll(this);
 			Input->OnSlower.RemoveAll(this);
 			Input->OnCancel.RemoveAll(this);
+			Input->OnToggleParallel.RemoveAll(this);
+			Input->OnScrub.RemoveAll(this);
 		}
 	}
 	bInputBound = false;
@@ -270,6 +293,11 @@ void UPtViewerSubsystem::BuildScene()
 	const FString Key = PtViewerDetail::TableKeyOf(Geometry);
 	if (Tables->GetTable() == nullptr || Key != TableKey)
 	{
+		// Wave D: the player's carom style and cloth (C7's settings), as in game mode.
+		if (const UPtUserSettings* Settings = UPtUserSettings::Get())
+		{
+			Settings->ApplyCaromLook(*Tables);
+		}
 		Tables->SpawnTable(PtViewerDetail::TableName(Geometry), Geometry);
 		TableKey = Key;
 	}

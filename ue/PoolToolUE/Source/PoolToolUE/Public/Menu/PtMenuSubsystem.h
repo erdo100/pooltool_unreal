@@ -123,6 +123,13 @@ public:
 	/** Build the open page again (the offers or the choices changed); the focused row stays. */
 	void RefreshPage();
 
+	/**
+	 * Added in wave D: a line the main menu shows under its title, e.g. why a game could not
+	 * start or was lost (C9's GetMessage, since the HUD is hidden in the menu). Empty hides it.
+	 */
+	void SetNotice(const FString& Text);
+	const FString& GetNotice() const { return Notice; }
+
 	/** The widget of the open page (null when closed or when widgets are off). */
 	UPtMenuWidget* GetWidget() const { return Widget; }
 
@@ -133,6 +140,7 @@ public:
 
 private:
 	void Open(EPtMenuPage Page, EPtMenuPage ComingFrom);
+	FString Notice;
 	void CreateWidgetIfNeeded();
 	void RemoveWidget();
 	void OnLinkStatus(EPtLinkStatus Status);

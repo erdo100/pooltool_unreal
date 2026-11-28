@@ -9,6 +9,9 @@
 //     scene is not covered by the main menu (ue_port/WAVE_C.md, section 7);
 //   -PtDemo=Game: a game starts at once without the menu (the type from -PtGameType=, else
 //     the user settings), and "[Game] demo ready" is logged at its first aim.
+// Wave D: -PtAutoplay=<n> [-PtAutoplayDelay=<s>] [-PtAutoplayQuit] plays n strokes without a
+// person (UPtGameFlowSubsystem::StartAutoplay); without -PtDemo=Game it starts the game from
+// the main menu's setup page (-PtGameType= chooses the type there).
 
 #pragma once
 

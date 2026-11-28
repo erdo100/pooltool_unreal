@@ -251,6 +251,17 @@ TSharedRef<SWidget> UPtMenuWidget::BuildMain()
 		[
 			PageTitle(LOCTEXT("MainMenu", "Main Menu"), HAlign_Center)
 		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 14.0f)
+		[
+			// Why the last game ended or could not start (C9); hidden when there is nothing to say.
+			SNew(STextBlock)
+			.Visibility_Lambda([Weak]() { return Weak.IsValid() && !Weak->GetNotice().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+			.Text_Lambda([Weak]() { return Weak.IsValid() ? FText::FromString(Weak->GetNotice()) : FText::GetEmpty(); })
+			.Font(PtMenuStyle::Body())
+			.ColorAndOpacity(PtMenuStyle::Orange())
+			.Justification(ETextJustify::Center)
+			.AutoWrapText(true)
+		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)[NewGame]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)[Settings]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)[Quit]
@@ -644,21 +655,31 @@ TSharedRef<SWidget> UPtMenuWidget::BuildSettings()
 	// -- Carom tables (C3's style presets) ---------------------------------------------------
 	Section(LOCTEXT("CaromTables", "Carom Tables"));
 	TArray<FName> Styles;
+	TArray<FText> StyleTexts;
+	TArray<FName> Cloths;
 	if (const UWorld* World = Menu->GetWorld())
 	{
 		if (const UPtTableSubsystem* Tables = World->GetSubsystem<UPtTableSubsystem>())
 		{
 			Styles = Tables->GetCaromStyles();
+			Cloths = Tables->GetCaromCloths();
+			for (const FName& Style : Styles)
+			{
+				const FString Display = Tables->GetCaromStyleDisplayName(Style);
+				StyleTexts.Add(FText::FromString(Display.IsEmpty() ? Style.ToString() : Display));
+			}
 		}
 	}
 	if (Styles.Num() == 0)
 	{
 		Styles.Add(FName(TEXT("Default")));
+		StyleTexts.Add(FText::FromName(Styles[0]));
 	}
-	TArray<FText> StyleTexts;
-	for (const FName& Style : Styles)
+	// Index 0 of the cloth choice is the style's own cloth (an empty setting).
+	TArray<FText> ClothTexts = {LOCTEXT("ClothOfStyle", "As the style")};
+	for (const FName& Cloth : Cloths)
 	{
-		StyleTexts.Add(FText::FromName(Style));
+		ClothTexts.Add(FText::FromString(Cloth.ToString().Left(1).ToUpper() + Cloth.ToString().Mid(1)));
 	}
 	AddRow(SNew(SPtChoice)
 		.Label(LOCTEXT("TableStyle", "Table Style"))
@@ -678,7 +699,7 @@ TSharedRef<SWidget> UPtMenuWidget::BuildSettings()
 			{
 				if (UPtTableSubsystem* Tables = World->GetSubsystem<UPtTableSubsystem>())
 				{
-					Tables->SetCaromStyle(Styles[Index]);
+					S->ApplyCaromLook(*Tables);
 				}
 			}
 			Weak->SettingsChanged(false);
@@ -686,10 +707,28 @@ TSharedRef<SWidget> UPtMenuWidget::BuildSettings()
 		LOCTEXT("TableStyleDesc", "The look of the carom table: rail and apron profile, legs and materials. Applies at once."));
 	AddRow(SNew(SPtChoice)
 		.Label(LOCTEXT("ClothColour", "Cloth Colour"))
-		.Options(Texts({TEXT("Tournament blue"), TEXT("Tournament green")}))
-		.Selected_Lambda([Weak]() { UPtUserSettings* S = Weak.IsValid() ? Weak->GetSettings() : nullptr; return S != nullptr ? static_cast<int32>(S->ClothColour) : 0; })
-		.OnChanged_Lambda([Weak](int32 Index) { if (UPtUserSettings* S = Weak.IsValid() ? Weak->GetSettings() : nullptr) { S->ClothColour = static_cast<EPtClothColour>(Index); Weak->SettingsChanged(false); } }),
-		LOCTEXT("ClothColourDesc", "The cloth of the carom tables. Applies to the next game you start."));
+		.Options(ClothTexts)
+		.Selected_Lambda([Weak, Cloths]() {
+			UPtUserSettings* S = Weak.IsValid() ? Weak->GetSettings() : nullptr;
+			return S != nullptr && !S->CaromCloth.IsEmpty() ? Cloths.IndexOfByKey(S->GetCaromClothName()) + 1 : 0;
+		})
+		.OnChanged_Lambda([Weak, Cloths](int32 Index) {
+			UPtUserSettings* S = Weak.IsValid() ? Weak->GetSettings() : nullptr;
+			if (S == nullptr || Index < 0 || Index > Cloths.Num())
+			{
+				return;
+			}
+			S->CaromCloth = Index == 0 ? FString() : Cloths[Index - 1].ToString();
+			if (UWorld* World = Weak->GetWorld())
+			{
+				if (UPtTableSubsystem* Tables = World->GetSubsystem<UPtTableSubsystem>())
+				{
+					S->ApplyCaromLook(*Tables);
+				}
+			}
+			Weak->SettingsChanged(false);
+		}),
+		LOCTEXT("ClothColourDesc", "The cloth of the carom tables; \"As the style\" keeps each style's own cloth. Applies at once."));
 
 	// -- HUD -----------------------------------------------------------------------------------
 	Section(LOCTEXT("Hud", "HUD"));

@@ -225,6 +225,17 @@ void APtCueActor::UpdatePose()
 	SetActorLocationAndRotation(PtUnits::ToUnrealLocation(Pose.Tip), FRotationMatrix::MakeFromXZ(Axis, Up).ToQuat());
 }
 
+void APtCueActor::SetDrawBack(double Metres)
+{
+	if (IsStriking() || !bHasStroke)
+	{
+		return;
+	}
+	Phase = EPhase::Idle;
+	StrokeOffset = FMath::Max(Metres, 0.0);
+	UpdatePose();
+}
+
 void APtCueActor::BeginStrike(const FPtStroke& InStroke, TFunction<void()> OnContact)
 {
 	if (ContactCallback)

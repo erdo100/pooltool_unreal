@@ -18,6 +18,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Table/PtTableActor.h"
+#include "Table/PtTableSubsystem.h"
 
 namespace
 {
@@ -176,8 +178,23 @@ bool UPtCameraSubsystem::Tick(float /*DeltaSeconds*/)
 	{
 		RefreshFov();
 		EnsureViewTarget();
+		UpdateLampVisibility();
 	}
 	return true;
+}
+
+void UPtCameraSubsystem::UpdateLampVisibility()
+{
+	const UWorld* World = GetWorld();
+	const UPtTableSubsystem* Tables = World != nullptr ? World->GetSubsystem<UPtTableSubsystem>() : nullptr;
+	APtTableActor* Table = Tables != nullptr ? Tables->GetTable() : nullptr;
+	if (Camera == nullptr || Table == nullptr || Table->GetLampCenter().IsZero())
+	{
+		return;
+	}
+	// The lamp's glowing side is its lowest part; a camera above it looks onto the lamp.
+	const bool bAboveLamp = Camera->GetActorLocation().Z > Table->GetLampCenter().Z - 1.0;
+	Table->SetLampVisible(!bAboveLamp);
 }
 
 void UPtCameraSubsystem::ApplyRig()
@@ -192,6 +209,7 @@ void UPtCameraSubsystem::ApplyRig()
 	Actor->SetActorTransform(RigTransform(*Rig));
 	RefreshFov();
 	EnsureViewTarget();
+	UpdateLampVisibility();
 }
 
 void UPtCameraSubsystem::SyncRigFromActor(FRig& Rig) const
@@ -294,6 +312,7 @@ void UPtCameraSubsystem::ApplyCamera(const FPtCamera& InCamera, float AspectRati
 	FixedAspect = AspectRatio > 0.0f ? AspectRatio : 0.0f;
 	RefreshFov();
 	EnsureViewTarget();
+	UpdateLampVisibility();
 }
 
 void UPtCameraSubsystem::FitRigToTable(FRig& Rig, double Theta, double Yaw) const
@@ -536,6 +555,7 @@ bool UPtCameraSubsystem::LoadSlot(int32 Slot)
 		Camera->SetActorTransform(Saved.Transform);
 		RefreshFov();
 		EnsureViewTarget();
+		UpdateLampVisibility();
 	}
 	return true;
 }

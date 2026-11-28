@@ -105,6 +105,24 @@ public:
 	/** "Aiming", "Watching", ... for logs and tests. */
 	static FString PhaseName(EPtGamePhase InPhase);
 
+	// -- Added in wave D (integration) -------------------------------------------------------
+
+	/**
+	 * Play Shots strokes without a person (-PtAutoplay=<n>, APtGameMode): in every phase
+	 * that waits for the player, after DelaySeconds, place the ball in hand where C11 put
+	 * it (C11 Confirm), call the first candidate ball into its nearest pocket (C12 HoverAt
+	 * and Confirm), pick the first cueable ball, or shoot: shots 1, 4, 7, ... aim away from
+	 * every ball (a foul in the pocket games), the others at a legal target. Logs
+	 * "[Game] autoplay shot <k>: ..." for each shot played, "[Game] autoplay snapshot: ..."
+	 * once during each shot and at the end (for screenshot.ps1 -EachLog), and
+	 * "[Game] autoplay done: ..." when the shots are played or the game is over. bQuit
+	 * ends the game then.
+	 */
+	void StartAutoplay(int32 Shots, float DelaySeconds = 1.0f, bool bQuit = false);
+
+	/** Whether an autoplay runs. */
+	bool IsAutoplaying() const { return bAutoplay; }
+
 	// USubsystem
 	virtual void Deinitialize() override;
 
@@ -181,6 +199,30 @@ private:
 	void HandlePlaybackFinished();
 	void HandleWindowActivation(const bool bActive);
 
+	// Wave D: C8's added events, C12's back-out, the carom look, the menu's notice.
+	void HandleRequestBallInHand();
+	void HandleRequestCallShot();
+	void HandleRequestPickBall();
+	void HandleRequestLeave();
+	void HandleRequestAim();
+	void HandleScrub(double PlaybackSeconds);
+	void HandleCueVisibilityChanged(bool bVisible);
+	void HandleStrokeDraw(double DrawBackCm);
+	void HandleCallShotBackOut();
+	/** Message for the main menu (C7's notice), since the HUD is hidden there. */
+	void NoteForMenu(const FString& Text);
+
+	// Wave D: autoplay (PtGameAutoplay.cpp).
+	bool AutoplayTick(float DeltaTime);
+	void AutoplayAct(EPtGamePhase InPhase, int32 Attempt);
+	void AutoplayShoot();
+	void AutoplayPlaceBall(int32 Attempt);
+	void AutoplayCallShot();
+	void AutoplayPickBall();
+	void AutoplayShotPlayed(const FPtShotData& Shot);
+	void FinishAutoplay(const FString& Why);
+	void StopAutoplay();
+
 	void BindPackages();
 	void UnbindPackages();
 
@@ -246,4 +288,31 @@ private:
 	bool bHelpVisible = false;
 	bool bDemo = false;
 	bool bDemoReadyLogged = false;
+
+	// Wave D
+	/** c pressed in Aim: choose the call again although one is made (C8's OnRequestCallShot). */
+	bool bCallRequested = false;
+
+	// Autoplay
+	bool bAutoplay = false;
+	bool bAutoplayQuit = false;
+	int32 AutoplayShots = 0;
+	float AutoplayDelay = 1.0f;
+	int32 AutoplayShotsSent = 0;
+	int32 AutoplayShotsPlayed = 0;
+	int32 AutoplayFouls = 0;
+	int32 AutoplayPlacements = 0;
+	int32 AutoplayCalls = 0;
+	int32 AutoplayPicks = 0;
+	int32 AutoplayPotted = 0;
+	/** The phase the autoplay saw last, how long it lasted and how often the autoplay acted in it. */
+	EPtGamePhase AutoplayPhase = EPtGamePhase::None;
+	double AutoplayPhaseSeconds = 0.0;
+	/** "[Game] autoplay snapshot" lines logged (screenshot.ps1 -EachLog counts them). */
+	int32 AutoplaySnapshots = 0;
+	int32 AutoplayAttempts = 0;
+	bool bAutoplaySnapshotThisShot = false;
+	double AutoplayStartSeconds = 0.0;
+	FTSTicker::FDelegateHandle AutoplayHandle;
+	FDelegateHandle AutoplayShotHandle;
 };

@@ -70,7 +70,22 @@ bool FPtMockLink::Tick(float /*DeltaTime*/)
 
 void FPtMockLink::Queue(TFunction<void()> Action)
 {
-	Pending.Add(MoveTemp(Action));
+	Pending.Add(FPending{MoveTemp(Action), nullptr});
+}
+
+void FPtMockLink::QueueAnswer(TFunction<void()> Action, TFunction<void(const FString&, const FString&)> Fail)
+{
+	Pending.Add(FPending{MoveTemp(Action), MoveTemp(Fail)});
+}
+
+namespace PtMockDetail
+{
+	/** The failure form of a reply callback, for QueueAnswer. */
+	template <class TReply>
+	TFunction<void(const FString&, const FString&)> FailWith(const TFunction<void(const TPtReply<TReply>&)>& OnReply)
+	{
+		return [OnReply](const FString& Code, const FString& Message) { OnReply(TPtReply<TReply>::Fail(Code, Message)); };
+	}
 }
 
 int32 FPtMockLink::Flush()
@@ -79,11 +94,11 @@ int32 FPtMockLink::Flush()
 	const TWeakPtr<bool> WeakAlive = Alive;
 	while (Pending.Num() > 0)
 	{
-		TArray<TFunction<void()>> Batch = MoveTemp(Pending);
+		TArray<FPending> Batch = MoveTemp(Pending);
 		Pending.Reset();
-		for (TFunction<void()>& Action : Batch)
+		for (FPending& Item : Batch)
 		{
-			Action();
+			Item.Action();
 			++Count;
 			if (!WeakAlive.IsValid())
 			{
@@ -271,6 +286,17 @@ void FPtMockLink::Disconnect()
 
 void FPtMockLink::SimulateConnectionLoss()
 {
+	// As on a real link (C1): the answers still on their way fail with Disconnected. Queued
+	// events (status, state) are left alone.
+	for (FPending& Item : Pending)
+	{
+		if (Item.Fail)
+		{
+			TFunction<void(const FString&, const FString&)> Fail = MoveTemp(Item.Fail);
+			Item.Action = [Fail] { Fail(PtLinkError::Disconnected, TEXT("mock: connection lost")); };
+			Item.Fail = nullptr;
+		}
+	}
 	SetStatus(EPtLinkStatus::Lost);
 	LastError.Code = PtLinkError::Disconnected;
 	LastError.Message = TEXT("mock: connection lost");
@@ -397,12 +423,12 @@ void FPtMockLink::NewGame(const FPtNewGame& Request, FPtOnStateReply OnReply)
 		Queue([OnReply, Code, Error] { OnReply(TPtReply<FPtState>::Fail(Code, Error)); });
 		return;
 	}
-	Queue([this, OnReply, State]
+	QueueAnswer([this, OnReply, State]
 	{
 		LastState = State;
 		OnReply(TPtReply<FPtState>::Ok(State));
 		OnState.Broadcast(State);
-	});
+	}, PtMockDetail::FailWith<FPtState>(OnReply));
 }
 
 void FPtMockLink::PlaceCueBall(const FPtPlaceCueBall& Request, FPtOnPlaceCueBallReply OnReply)
@@ -460,7 +486,7 @@ void FPtMockLink::PlaceCueBall(const FPtPlaceCueBall& Request, FPtOnPlaceCueBall
 		Ball->bOnTable = true;
 	}
 	Ack.Pos = Ball->Pos;
-	Queue([OnReply, Ack] { OnReply(TPtReply<FPtPlaceCueBallAck>::Ok(Ack)); });
+	QueueAnswer([OnReply, Ack] { OnReply(TPtReply<FPtPlaceCueBallAck>::Ok(Ack)); }, PtMockDetail::FailWith<FPtPlaceCueBallAck>(OnReply));
 }
 
 void FPtMockLink::CallShot(const FPtCallShot& Request, FPtOnCallShotReply OnReply)
@@ -502,7 +528,7 @@ void FPtMockLink::CallShot(const FPtCallShot& Request, FPtOnCallShotReply OnRepl
 		State.PocketCall = Request.Pocket;
 		State.Log = {FString::Printf(TEXT("mock: called %s in %s"), *Request.Ball, *Request.Pocket)};
 	}
-	Queue([OnReply, Ack] { OnReply(TPtReply<FPtCallShotAck>::Ok(Ack)); });
+	QueueAnswer([OnReply, Ack] { OnReply(TPtReply<FPtCallShotAck>::Ok(Ack)); }, PtMockDetail::FailWith<FPtCallShotAck>(OnReply));
 }
 
 void FPtMockLink::Shoot(const FPtShoot& Request, FPtOnShotReply OnReply)
@@ -566,7 +592,7 @@ void FPtMockLink::Shoot(const FPtShoot& Request, FPtOnShotReply OnReply)
 	Next.Log = {FString::Printf(TEXT("mock: shot %d played; the balls go back to the golden shot's start"), Played.Num())};
 	ServerState = Next;
 
-	Queue([OnReply, Shot] { OnReply(TPtReply<FPtShotData>::Ok(Shot)); });
+	QueueAnswer([OnReply, Shot] { OnReply(TPtReply<FPtShotData>::Ok(Shot)); }, PtMockDetail::FailWith<FPtShotData>(OnReply));
 	QueueStateEvent();
 }
 
@@ -584,7 +610,7 @@ void FPtMockLink::Replay(int32 ShotIndex, FPtOnShotReply OnReply)
 	}
 	FPtShotData Shot = Played[ShotIndex];
 	Shot.bReplay = true;
-	Queue([OnReply, Shot] { OnReply(TPtReply<FPtShotData>::Ok(Shot)); });
+	QueueAnswer([OnReply, Shot] { OnReply(TPtReply<FPtShotData>::Ok(Shot)); }, PtMockDetail::FailWith<FPtShotData>(OnReply));
 }
 
 void FPtMockLink::SetBallInHand(const FString& Mode)

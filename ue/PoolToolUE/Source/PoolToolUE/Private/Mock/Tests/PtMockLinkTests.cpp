@@ -242,6 +242,14 @@ bool FPtMockResumeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("reconnected"), Link->GetStatus(), EPtLinkStatus::Connected);
 	TestTrue(TEXT("welcome resumed"), Link->GetWelcome()->Resumed.Get(false) && Link->GetWelcome()->Session == Session);
 	TestTrue(TEXT("state resumed with table"), Resumed.IsSet() && Resumed->Resumed.Get(false) && Resumed->Table.IsSet() && Resumed->ShotNumber == 1);
+
+	// Wave D: a loss while an answer is on its way fails it with Disconnected, as C1's link does.
+	TOptional<TPtReply<FPtShotData>> InFlight;
+	Link->Shoot(FPtShoot{.V0 = 1.0}, [&InFlight](const TPtReply<FPtShotData>& Reply) { InFlight = Reply; });
+	Link->SimulateConnectionLoss();
+	Link->Flush();
+	TestTrue(TEXT("an answer in flight fails with disconnected"),
+		InFlight.IsSet() && !InFlight->IsOk() && InFlight->Error.Code == PtLinkError::Disconnected);
 	return true;
 }
 

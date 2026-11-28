@@ -64,12 +64,17 @@ void FPtFlowTestLink::Shoot(const FPtShoot& Request, FPtOnShotReply OnReply)
 	{
 		++StatesToDrop;
 	}
+	// The index this shot gets on the server: the shots played so far.
+	const int32 ExpectedIndex = MockLink->GetLastState().IsSet() ? MockLink->GetLastState()->ShotNumber : 0;
 	// The test link outlives every answer the mock queues (tests flush before they end).
-	MockLink->Shoot(Request, [this, OnReply, Script, bLose](const TPtReply<FPtShotData>& Reply)
+	MockLink->Shoot(Request, [this, OnReply, Script, bLose, ExpectedIndex](const TPtReply<FPtShotData>& Reply)
 	{
-		if (Script.IsSet() && Reply.IsOk())
+		// Played on the server also when its answer was lost with the connection (wave D: the
+		// mock now fails answers in flight with Disconnected, as C1's link does).
+		const bool bLostAnswer = !Reply.IsOk() && Reply.Error.Code == PtLinkError::Disconnected;
+		if (Script.IsSet() && (Reply.IsOk() || bLostAnswer))
 		{
-			Played.Add(Reply.Value->Header.Index, Script.GetValue());
+			Played.Add(Reply.IsOk() ? Reply.Value->Header.Index : ExpectedIndex, Script.GetValue());
 		}
 		if (bLose && Reply.IsOk())
 		{

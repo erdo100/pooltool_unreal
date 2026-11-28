@@ -27,6 +27,8 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FPtOnShotCalled, const FString& /*Ball*/, c
 DECLARE_MULTICAST_DELEGATE_OneParam(FPtOnCueBallPicked, const FString& /*Ball*/);
 /** Added by C12: the server refused the call (or the request failed); the player chooses again. */
 DECLARE_MULTICAST_DELEGATE_OneParam(FPtOnCallRejected, const FString& /*Reason*/);
+/** Added in wave D: Esc with nothing to step back from (call shot at the ball stage). */
+DECLARE_MULTICAST_DELEGATE(FPtOnCallShotBackOut);
 
 /** Added by C12: where the player is in the choice. */
 enum class EPtCallShotStage : uint8
@@ -72,6 +74,13 @@ public:
 
 	/** The server said no; the choice starts again with the ball. */
 	FPtOnCallRejected OnRejected;
+
+	/**
+	 * Added in wave D: Esc during a call shot at the ball stage, where there is nothing to
+	 * step back from. C9 opens the pause menu on it (C12 runs before C9 on Esc, because it
+	 * binds C8's OnCancel later and Unreal calls multicast listeners last bound first).
+	 */
+	FPtOnCallShotBackOut OnBackOut;
 
 	EPtCallShotStage GetStage() const { return Stage; }
 

@@ -62,6 +62,14 @@ void UPtCueSubsystem::SetCueVisible(bool bVisible)
 	}
 }
 
+void UPtCueSubsystem::SetDrawBack(double Centimetres)
+{
+	if (Cue != nullptr)
+	{
+		Cue->SetDrawBack(Centimetres / PoolToolCore::CentimetresPerMetre);
+	}
+}
+
 void UPtCueSubsystem::PlayStrike(const FPtStroke& Stroke, TFunction<void()> OnContact)
 {
 	APtCueActor* Actor = GetCue();

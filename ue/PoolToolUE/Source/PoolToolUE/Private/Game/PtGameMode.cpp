@@ -50,6 +50,15 @@ void APtGameMode::StartPlay()
 		return;
 	}
 	Flow->WatchWindowFocus();
+	// Wave D: -PtAutoplay=<n> plays n strokes without a person (from the main menu, or in the
+	// -PtDemo=Game game), -PtAutoplayDelay=<s> per decision, -PtAutoplayQuit ends the game after.
+	int32 AutoplayShots = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-PtAutoplay="), AutoplayShots) && AutoplayShots > 0)
+	{
+		float Delay = 1.0f;
+		FParse::Value(FCommandLine::Get(), TEXT("-PtAutoplayDelay="), Delay);
+		Flow->StartAutoplay(AutoplayShots, Delay, FParse::Param(FCommandLine::Get(), TEXT("PtAutoplayQuit")));
+	}
 	if (bDemo)
 	{
 		const UPtUserSettings* Settings = UPtUserSettings::Get();

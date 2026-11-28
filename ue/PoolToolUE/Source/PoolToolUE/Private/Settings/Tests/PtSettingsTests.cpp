@@ -81,13 +81,13 @@ bool FPtSettingsMappingTest::RunTest(const FString& Parameters)
 	// Reset.
 	Settings->Graphics.Quality = 0;
 	Settings->bLighting = false;
-	Settings->ClothColour = EPtClothColour::TournamentGreen;
+	Settings->CaromCloth = TEXT("green");
 	Settings->Graphics.CaromTableStyle = TEXT("Oak");
 	Settings->ResetPoolToolDefaults();
 	const FPtGraphicsSettings Defaults;
 	TestEqual(TEXT("quality reset"), Settings->Graphics.Quality, Defaults.Quality);
 	TestTrue(TEXT("lighting reset"), Settings->bLighting);
-	TestTrue(TEXT("cloth reset"), Settings->ClothColour == EPtClothColour::TournamentBlue);
+	TestTrue(TEXT("cloth reset: the style's own"), Settings->GetCaromClothName().IsNone());
 	TestTrue(TEXT("style reset"), Settings->GetCaromStyleName().IsNone());
 	Settings->Graphics.CaromTableStyle = TEXT("Oak");
 	TestEqual(TEXT("style name"), Settings->GetCaromStyleName(), FName(TEXT("Oak")));
@@ -121,7 +121,7 @@ bool FPtSettingsFileTest::RunTest(const FString& Parameters)
 	Saved->bAdvancedShader = false;
 	Saved->bLighting = false;
 	Saved->bPhysicallyBased = false;
-	Saved->ClothColour = EPtClothColour::TournamentGreen;
+	Saved->CaromCloth = TEXT("green");
 	// Not into the class defaults: other tests make settings objects that must start at the defaults.
 	Saved->SaveConfig(CPF_Config, *Path, GConfig, false);
 	GConfig->Flush(false, Path);
@@ -148,7 +148,7 @@ bool FPtSettingsFileTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("advanced shader"), Loaded->bAdvancedShader);
 	TestFalse(TEXT("lighting"), Loaded->bLighting);
 	TestFalse(TEXT("pbr"), Loaded->bPhysicallyBased);
-	TestTrue(TEXT("cloth"), Loaded->ClothColour == EPtClothColour::TournamentGreen);
+	TestEqual(TEXT("cloth"), Loaded->GetCaromClothName(), FName(TEXT("green")));
 
 	GConfig->UnloadFile(Path);
 	IFileManager::Get().Delete(*Path);
@@ -193,33 +193,38 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPtSettingsClothTest, "PoolToolUE.Settings.Caro
 
 bool FPtSettingsClothTest::RunTest(const FString& Parameters)
 {
+	// Wave D: style and cloth are C3's names, handed to the table subsystem (C9 does it
+	// before SpawnTable). C3 rebuilds a shown table; here no table is shown.
+	FPtTestWorld TestWorld;
+	UPtTableSubsystem* Tables = TestWorld.Get()->GetSubsystem<UPtTableSubsystem>();
 	UPtUserSettings* Settings = NewObject<UPtUserSettings>(GetTransientPackage());
-	const FPtRgb Blue = UPtUserSettings::ClothRgb(EPtClothColour::TournamentBlue);
-	const FPtRgb Green = UPtUserSettings::ClothRgb(EPtClothColour::TournamentGreen);
-	// ptserver/geometry.py CLOTH_COLOR is the blue one.
-	TestEqual(TEXT("blue R"), Blue.R, 0.07);
-	TestEqual(TEXT("blue G"), Blue.G, 0.30);
-	TestEqual(TEXT("blue B"), Blue.B, 0.55);
-	TestTrue(TEXT("blue is more blue than green"), Blue.B > Blue.G);
-	TestTrue(TEXT("green is more green than blue"), Green.G > Green.B);
-	TestTrue(TEXT("the colours differ in more than one channel"), (Blue.G != Green.G) && (Blue.B != Green.B));
+	if (!TestNotNull(TEXT("table subsystem"), Tables))
+	{
+		return false;
+	}
+	const TArray<FName> Styles = Tables->GetCaromStyles();
+	const TArray<FName> Cloths = Tables->GetCaromCloths();
+	if (!TestTrue(TEXT("two styles and two cloths at least"), Styles.Num() >= 2 && Cloths.Num() >= 2))
+	{
+		return false;
+	}
+	Settings->Graphics.CaromTableStyle = Styles[1].ToString();
+	Settings->CaromCloth = Cloths[1].ToString();
+	Settings->ApplyCaromLook(*Tables);
+	TestEqual(TEXT("style applied"), Tables->GetCaromStyle(), Styles[1]);
+	TestEqual(TEXT("cloth applied"), Tables->GetCaromCloth(), Cloths[1]);
 
-	FPtTableGeometry Geometry;
-	Geometry.TableType = TEXT("BILLIARD");
-	Geometry.Carom = FPtCaromTable();
-	Geometry.Carom->Cloth = Blue;
-	Settings->ClothColour = EPtClothColour::TournamentGreen;
-	Settings->ApplyClothColour(Geometry);
-	TestEqual(TEXT("cloth green after the setting"), Geometry.Carom->Cloth.G, Green.G);
-	Settings->ClothColour = EPtClothColour::TournamentBlue;
-	Settings->ApplyClothColour(Geometry);
-	TestEqual(TEXT("cloth blue again"), Geometry.Carom->Cloth.B, Blue.B);
+	Settings->Graphics.CaromTableStyle.Reset();
+	Settings->CaromCloth.Reset();
+	Settings->ApplyCaromLook(*Tables);
+	TestEqual(TEXT("empty style: the default (first) style"), Tables->GetCaromStyle(), Styles[0]);
+	TestTrue(TEXT("empty cloth: the style's own"), Tables->GetCaromCloth().IsNone());
 
-	FPtTableGeometry Pool;
-	Pool.TableType = TEXT("POCKET");
-	Settings->ClothColour = EPtClothColour::TournamentGreen;
-	Settings->ApplyClothColour(Pool);
-	TestFalse(TEXT("a pool table is left alone"), Pool.Carom.IsSet());
+	Settings->Graphics.CaromTableStyle = TEXT("no such style");
+	Settings->CaromCloth = TEXT("no such cloth");
+	Settings->ApplyCaromLook(*Tables);
+	TestEqual(TEXT("unknown style: the default"), Tables->GetCaromStyle(), Styles[0]);
+	TestTrue(TEXT("unknown cloth: the style's own"), Tables->GetCaromCloth().IsNone());
 	return true;
 }
 

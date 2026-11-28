@@ -762,6 +762,9 @@ void UPtInputSubsystem::KeepCameraAboveCue()
 	{
 		return;
 	}
+	// C5 keeps its aim rig MinimumAboveCueDegrees above the cue (wave D wiring); the check
+	// below stays as a fallback for a view that is not C5's aim rig.
+	Camera->SetCueElevation(static_cast<float>(Stroke.ThetaDegrees));
 	const FTransform View = Camera->GetViewTransform();
 	if (View.Equals(FTransform::Identity))
 	{

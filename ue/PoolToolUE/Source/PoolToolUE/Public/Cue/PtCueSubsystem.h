@@ -58,6 +58,12 @@ public:
 	/** The cue's dimensions for the current table (snooker's cue on a snooker table). */
 	PtCue::FCueSpecs GetCueSpecs() const;
 
+	/**
+	 * Added in wave D (C8's OnStrokeDraw): draw the posed cue back along its axis from the
+	 * SetStroke pose, centimetres (0: at the ball). Ignored during a strike animation.
+	 */
+	void SetDrawBack(double Centimetres);
+
 	// UTickableWorldSubsystem: drives the strike animation (ticks only while one runs).
 	virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override;

@@ -81,6 +81,11 @@ public:
 	void Faster();
 	void Slower();
 
+	/** Added in wave D: parallel mode on or off (C8's OnToggleParallel, Enter). */
+	void ToggleParallel();
+	/** Added in wave D: step the playback by PlaybackSeconds (C8's OnScrub, the arrow keys). */
+	void Scrub(double PlaybackSeconds);
+
 	/** How often the scene was built (tests). */
 	int32 GetSceneBuilds() const { return SceneBuilds; }
 
