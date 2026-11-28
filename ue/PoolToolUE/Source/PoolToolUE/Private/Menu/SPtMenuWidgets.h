@@ -150,6 +150,55 @@ private:
 };
 
 /**
+ * Added in wave D (D-merge, for D3's master volume): a value from 0 to 1. Left and right
+ * change it by StepSize, a click or a drag on the bar sets it; the value is written as a
+ * percentage beside the bar, so the bar's fill is never the only cue.
+ */
+class SPtSlider : public SPtRow
+{
+public:
+	SLATE_BEGIN_ARGS(SPtSlider) : _LabelWidth(210.0f), _StepSize(0.05f) {}
+		SLATE_ARGUMENT(FText, Label)
+		SLATE_ARGUMENT(FText, Description)
+		SLATE_ATTRIBUTE(float, Value)
+		SLATE_ARGUMENT(float, LabelWidth)
+		SLATE_ARGUMENT(float, StepSize)
+		SLATE_ATTRIBUTE(bool, Enabled)
+		SLATE_EVENT(TDelegate<void(float)>, OnChanged)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	virtual bool Step(int32 Delta) override;
+	virtual void Click(const FVector2D& ScreenPosition) override;
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+	float GetValue() const { return FMath::Clamp(Value.Get(), 0.0f, 1.0f); }
+
+	/**
+	 * Whether the row takes changes: its Enabled attribute read now. The widget's own enabled
+	 * state is a cached copy that Slate refreshes only when it paints, which headless tests
+	 * never do.
+	 */
+	bool IsActive() const { return EnabledWhen.IsSet() ? EnabledWhen.Get() : IsEnabled(); }
+
+private:
+	/** Whether a screen position lies on the bar (a few pixels of slack at its ends). */
+	bool IsOnTrack(const FVector2D& ScreenPosition) const;
+	/** Set the value from a position on the bar, rounded to whole percent. */
+	void SetFromScreen(const FVector2D& ScreenPosition);
+	void Change(float NewValue);
+
+	TAttribute<float> Value;
+	TAttribute<bool> EnabledWhen;
+	float StepSize = 0.05f;
+	bool bDragging = false;
+	TDelegate<void(float)> OnChanged;
+	TSharedPtr<SWidget> Track;
+};
+
+/**
  * The root of a menu page: a backdrop, the page content, key handling for the whole page
  * (up and down move the focus through the registered rows, Escape, shortcut keys) and the
  * description line.

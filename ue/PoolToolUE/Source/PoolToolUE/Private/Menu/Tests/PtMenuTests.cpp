@@ -5,6 +5,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Audio/PtAudioSettings.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputCoreTypes.h"
@@ -354,10 +355,57 @@ bool FPtMenuWidgetsTest::RunTest(const FString& Parameters)
 	}
 	for (const TCHAR* Expected : {TEXT("Room"), TEXT("Floor"), TEXT("Table"), TEXT("Environment Shadows"), TEXT("Advanced Shader"), TEXT("Lighting"),
 			 TEXT("Physically-Based Rendering"), TEXT("HUD Elements"), TEXT("Frame Rate"), TEXT("Inactive Frame Rate"), TEXT("Quality"), TEXT("Table Style"),
-			 TEXT("Cloth Colour"), TEXT("Back")})
+			 TEXT("Cloth Colour"), TEXT("Sounds"), TEXT("Master Volume"), TEXT("Back")})
 	{
 		TestTrue(FString(TEXT("settings row ")) + Expected, Labels.Contains(Expected));
 	}
+	// The audio rows (D3's settings): in memory only here, put back at the end.
+	const bool bSoundsBefore = PtAudio::IsEnabled();
+	const float VolumeBefore = PtAudio::GetMasterVolume();
+	TestFalse(TEXT("test settings are not saved"), Menu->ShouldSaveSettings());
+	SPtToggle* SoundsRow = nullptr;
+	SPtSlider* VolumeRow = nullptr;
+	for (int32 Index = 0; Index < Root->NumFocusables(); ++Index)
+	{
+		SPtRow* Row = static_cast<SPtRow*>(Root->GetFocusable(Index).Get());
+		if (Row->GetLabel().ToString() == TEXT("Sounds"))
+		{
+			SoundsRow = static_cast<SPtToggle*>(Row);
+		}
+		else if (Row->GetLabel().ToString() == TEXT("Master Volume"))
+		{
+			VolumeRow = static_cast<SPtSlider*>(Row);
+		}
+	}
+	if (TestNotNull(TEXT("sounds row"), SoundsRow) && TestNotNull(TEXT("volume row"), VolumeRow))
+	{
+		PtAudio::SetEnabled(true, false);
+		PtAudio::SetMasterVolume(0.5f, false);
+		TestTrue(TEXT("sounds row shows on"), SoundsRow->IsOn());
+		TestEqual(TEXT("volume row shows the volume"), VolumeRow->GetValue(), 0.5f);
+		VolumeRow->Step(+1);
+		TestTrue(TEXT("right: +5 percent"), FMath::IsNearlyEqual(PtAudio::GetMasterVolume(), 0.55f, 1e-4f));
+		VolumeRow->Step(-1);
+		VolumeRow->Step(-1);
+		TestTrue(TEXT("left twice: -10 percent"), FMath::IsNearlyEqual(PtAudio::GetMasterVolume(), 0.45f, 1e-4f));
+		PtAudio::SetMasterVolume(0.83f, false);
+		VolumeRow->Step(+1);
+		TestTrue(TEXT("a dragged value snaps to the next step"), FMath::IsNearlyEqual(PtAudio::GetMasterVolume(), 0.85f, 1e-4f));
+		PtAudio::SetMasterVolume(1.0f, false);
+		VolumeRow->Step(+1);
+		TestEqual(TEXT("stays at 100 percent"), PtAudio::GetMasterVolume(), 1.0f);
+		PtAudio::SetMasterVolume(0.0f, false);
+		VolumeRow->Step(-1);
+		TestEqual(TEXT("stays at 0 percent"), PtAudio::GetMasterVolume(), 0.0f);
+		SoundsRow->Activate();
+		TestFalse(TEXT("the switch turns the sounds off"), PtAudio::IsEnabled());
+		TestFalse(TEXT("the volume row is disabled while the sounds are off"), VolumeRow->IsActive());
+		TestFalse(TEXT("a disabled volume row takes no step"), VolumeRow->Step(+1));
+		TestEqual(TEXT("volume unchanged while off"), PtAudio::GetMasterVolume(), 0.0f);
+		SoundsRow->Step(+1);
+		TestTrue(TEXT("right turns them on"), PtAudio::IsEnabled());
+	}
+
 	const FPtGraphicsSettings DefaultGraphics;
 	for (int32 Index = 0; Index < Root->NumFocusables(); ++Index)
 	{
@@ -388,6 +436,10 @@ bool FPtMenuWidgetsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("reset: quality"), Settings->Graphics.Quality, DefaultGraphics.Quality);
 	TestTrue(TEXT("reset: floor"), Settings->bFloor);
 	TestTrue(TEXT("reset: HUD"), Settings->IsAnyHudElementShown());
+	TestTrue(TEXT("reset: sounds on"), PtAudio::IsEnabled());
+	TestEqual(TEXT("reset: master volume"), PtAudio::GetMasterVolume(), PtAudio::DefaultMasterVolume);
+	PtAudio::SetEnabled(bSoundsBefore, false);
+	PtAudio::SetMasterVolume(VolumeBefore, false);
 
 	Menu->CloseMenus();
 	TestNull(TEXT("widget gone"), Menu->GetWidget());

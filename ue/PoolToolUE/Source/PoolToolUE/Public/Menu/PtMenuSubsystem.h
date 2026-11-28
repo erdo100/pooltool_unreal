@@ -120,6 +120,9 @@ public:
 		bApplyToEngine = Settings == nullptr;
 	}
 
+	/** Whether changes are saved (false with SetSettingsForTest): the audio rows pass it to PtAudio's setters. */
+	bool ShouldSaveSettings() const { return bSaveSettings; }
+
 	/** Build the open page again (the offers or the choices changed); the focused row stays. */
 	void RefreshPage();
 

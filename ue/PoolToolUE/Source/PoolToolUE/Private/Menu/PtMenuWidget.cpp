@@ -3,6 +3,7 @@
 
 #include "Menu/PtMenuWidget.h"
 
+#include "Audio/PtAudioSettings.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Menu/PtGameSetupModel.h"
@@ -730,6 +731,20 @@ TSharedRef<SWidget> UPtMenuWidget::BuildSettings()
 		}),
 		LOCTEXT("ClothColourDesc", "The cloth of the carom tables; \"As the style\" keeps each style's own cloth. Applies at once."));
 
+	// -- Audio (D3's settings, Audio/PtAudioSettings.h; kept beside UPtUserSettings) -------------
+	Section(LOCTEXT("Audio", "Audio"));
+	AddRow(SNew(SPtToggle)
+		.Label(LOCTEXT("Sounds", "Sounds"))
+		.IsChecked_Lambda([]() { return PtAudio::IsEnabled(); })
+		.OnChanged_Lambda([Weak](bool bOn) { PtAudio::SetEnabled(bOn, Weak.IsValid() && Weak->ShouldSaveSettings()); }),
+		LOCTEXT("SoundsDesc", "Whether to play the sounds of a shot: the strike, the balls, cushions and pockets, and the rolling. Applies at once."));
+	AddRow(SNew(SPtSlider)
+		.Label(LOCTEXT("MasterVolume", "Master Volume"))
+		.Value_Lambda([]() { return PtAudio::GetMasterVolume(); })
+		.Enabled_Lambda([]() { return PtAudio::IsEnabled(); })
+		.OnChanged_Lambda([Weak](float Volume) { PtAudio::SetMasterVolume(Volume, Weak.IsValid() && Weak->ShouldSaveSettings()); }),
+		LOCTEXT("MasterVolumeDesc", "The loudness of every sound, 0 to 100 percent. Left and right change it by 5 percent; click or drag on the bar. Applies at once."));
+
 	// -- HUD -----------------------------------------------------------------------------------
 	Section(LOCTEXT("Hud", "HUD"));
 	AddRow(SNew(SPtToggle)
@@ -755,11 +770,13 @@ TSharedRef<SWidget> UPtMenuWidget::BuildSettings()
 
 	const TSharedRef<SPtButton> Reset = SNew(SPtButton)
 		.Label(LOCTEXT("ResetDefaults", "Reset to Defaults"))
-		.Description(LOCTEXT("ResetDefaultsDesc", "Set the graphics, scene and HUD settings back to their defaults."))
+		.Description(LOCTEXT("ResetDefaultsDesc", "Set the graphics, scene, audio and HUD settings back to their defaults."))
 		.OnClicked_Lambda([Weak]() {
 			if (UPtUserSettings* S = Weak.IsValid() ? Weak->GetSettings() : nullptr)
 			{
 				S->ResetPoolToolDefaults();
+				PtAudio::SetEnabled(true, false);
+				PtAudio::SetMasterVolume(PtAudio::DefaultMasterVolume, Weak->ShouldSaveSettings());
 				Weak->SettingsChanged(true);
 				Weak->RefreshPage();
 			}

@@ -12,6 +12,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -340,6 +341,142 @@ bool SPtToggle::Step(int32 Delta)
 		OnChanged.ExecuteIfBound(bWant);
 	}
 	return true;
+}
+
+// ------------------------------------------------------------------------------------
+// SPtSlider
+
+void SPtSlider::Construct(const FArguments& InArgs)
+{
+	Label = InArgs._Label;
+	Value = InArgs._Value;
+	EnabledWhen = InArgs._Enabled;
+	StepSize = FMath::Max(InArgs._StepSize, 0.01f);
+	OnChanged = InArgs._OnChanged;
+	TSharedRef<SHorizontalBox> Inner = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()
+		[
+			SNew(SBox).WidthOverride(InArgs._LabelWidth)
+			[
+				SNew(STextBlock)
+				.Text(InArgs._Label)
+				.Font(PtMenuStyle::Body())
+				.ColorAndOpacity_Lambda([this]() { return TextColour(); })
+			]
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(0.0f, 0.0f, 10.0f, 0.0f)
+		[
+			SAssignNew(Track, SBox).HeightOverride(10.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(PtMenuStyle::CheckOffBrush())
+				.Padding(FMargin(1.0f))
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(TAttribute<float>::CreateLambda([this]() { return GetValue(); }))
+					[
+						SNew(SBorder)
+						.Padding(FMargin(0.0f))
+						.BorderImage_Lambda([this]() { return PtMenuStyle::FillBrush(IsActive() ? PtMenuStyle::Blue() : PtMenuStyle::Dim()); })
+					]
+					+ SHorizontalBox::Slot().FillWidth(TAttribute<float>::CreateLambda([this]() { return 1.0f - GetValue(); }))
+					[
+						SNullWidget::NullWidget
+					]
+				]
+			]
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(44.0f).HAlign(HAlign_Right)
+			[
+				SNew(STextBlock)
+				.Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("%d %%"), FMath::RoundToInt(GetValue() * 100.0f))); })
+				.Font(PtMenuStyle::Bold())
+				.ColorAndOpacity_Lambda([this]() { return TextColour(); })
+			]
+		];
+	InitRow(Inner, InArgs._Enabled, InArgs._Description, 0.0f);
+}
+
+void SPtSlider::Change(float NewValue)
+{
+	const float Clamped = FMath::Clamp(NewValue, 0.0f, 1.0f);
+	if (!FMath::IsNearlyEqual(Clamped, GetValue(), 1e-4f))
+	{
+		OnChanged.ExecuteIfBound(Clamped);
+	}
+}
+
+bool SPtSlider::Step(int32 Delta)
+{
+	if (!IsActive())
+	{
+		return false;
+	}
+	// Snap to the step grid, so 0.8 goes to 0.85 and a dragged 0.83 to 0.85 too.
+	const float Steps = GetValue() / StepSize;
+	const float Next = (Delta > 0 ? FMath::FloorToFloat(Steps + 1e-3f) + 1.0f : FMath::CeilToFloat(Steps - 1e-3f) - 1.0f) * StepSize;
+	Change(Next);
+	return true;
+}
+
+bool SPtSlider::IsOnTrack(const FVector2D& ScreenPosition) const
+{
+	if (!Track.IsValid())
+	{
+		return false;
+	}
+	const FGeometry& Area = Track->GetCachedGeometry();
+	const FVector2D Local = Area.AbsoluteToLocal(ScreenPosition);
+	return Local.X >= -8.0 && Local.X <= Area.GetLocalSize().X + 8.0;
+}
+
+void SPtSlider::SetFromScreen(const FVector2D& ScreenPosition)
+{
+	const FGeometry& Area = Track->GetCachedGeometry();
+	const double Width = Area.GetLocalSize().X;
+	if (Width <= 1.0)
+	{
+		return;
+	}
+	const double Fraction = Area.AbsoluteToLocal(ScreenPosition).X / Width;
+	Change(FMath::RoundToFloat(static_cast<float>(Fraction) * 100.0f) / 100.0f);
+}
+
+void SPtSlider::Click(const FVector2D& ScreenPosition)
+{
+	if (IsActive() && IsOnTrack(ScreenPosition))
+	{
+		SetFromScreen(ScreenPosition);
+	}
+}
+
+FReply SPtSlider::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	FReply Reply = SPtRow::OnMouseButtonDown(MyGeometry, MouseEvent);
+	bDragging = bPressed && IsOnTrack(MouseEvent.GetScreenSpacePosition());
+	if (bDragging)
+	{
+		SetFromScreen(MouseEvent.GetScreenSpacePosition());
+	}
+	return Reply;
+}
+
+FReply SPtSlider::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	bDragging = false;
+	return SPtRow::OnMouseButtonUp(MyGeometry, MouseEvent);
+}
+
+FReply SPtSlider::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (bDragging && bPressed && IsActive())
+	{
+		SetFromScreen(MouseEvent.GetScreenSpacePosition());
+		return FReply::Handled();
+	}
+	return SPtRow::OnMouseMove(MyGeometry, MouseEvent);
 }
 
 // ------------------------------------------------------------------------------------
