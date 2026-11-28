@@ -22,6 +22,7 @@ below, and the frozen headers you call (`ue/PoolToolUE/Source/PoolToolUE/Public/
 | `ue\tools\editor_python.ps1 -Script <file.py> [-Mode Editor] [-Gpu] [-Map /Game/...]` | Run an editor-Python script headless (commandlet by default). `-Mode Editor` runs a ticking editor, which quits when the script returns unless the script calls `unreal.EditorPythonScripting.set_keep_python_script_alive(True)` and later `False` (example: `ue\tools\editor\wait_for_compilation.py`). |
 | `ue\tools\rebuild_assets.ps1 [-Clean] [-Only <script>]` | Rebuild every generated asset: `Scripts\import_*.py`, then `Scripts\build_*.py`. Run it once in a fresh worktree before anything needs `Content/` (the level, tables, balls), and after every merge. |
 | `ue\tools\prefill_ddc.ps1` | Fill the shared shader cache with an offscreen editor on the default level (`gpu`). Done once by B1; rerun after new materials if you like. |
+| `ue\tools\screenshot.ps1 -Out <file.png> [-WaitLog '<text>'] [-GameArgs '<args>'] [-ResX 1280 -ResY 720] [-Count n -IntervalSeconds s] [-ViewTarget PtDefaultCamera]` | Start the game (`-game`, uncooked) offscreen with no window, wait for the ready condition (the log line `-WaitLog`, else the world has begun play; then `-WaitFrames` 30 and `-WaitSeconds` 2, and nothing compiling), write PNG(s) **with the UI** (UMG HUD and menus included), quit; prints the paths, exit 0 when they exist. Passes `-GameArgs` through, e.g. `-GameArgs '-PtMock -PtDemo=Table'` (in-process calls may also end with `-- -PtMock -PtDemo=Table`). Falls back to the level's `PtDefaultCamera` if no package set a view target. Takes `ue-build`, then `gpu`. About 15 to 20 s per run. |
 | `ue\tools\lock.ps1 status` / `clean` / `run -Pool gpu -- <cmd>` / `acquire` / `release` | The locks (section 3). |
 | `python ue\tools\make_protocol_samples.py` | Rewrites `ue\fixtures\protocol\` from a live ptserver (venv Python, `PYTHONPATH` = repo root). |
 
@@ -51,8 +52,8 @@ build on the machine; `build.ps1` starts UnrealBuildTool itself with the right f
 
 | Pool | Slots | Who takes it |
 |---|---|---|
-| `ue-build` | 3 | `build.ps1`, `run_tests.ps1`, `editor_python.ps1`, `rebuild_assets.ps1` (per script), `prefill_ddc.ps1`: anything that compiles or runs an editor or game |
-| `gpu` | 1 | anything that renders: `run_tests.ps1 -Gpu`, `editor_python.ps1 -Gpu`, a game or editor with a window or `-RenderOffscreen`, frame export, screenshots, the prefill |
+| `ue-build` | 3 | `build.ps1`, `run_tests.ps1`, `editor_python.ps1`, `rebuild_assets.ps1` (per script), `prefill_ddc.ps1`, `screenshot.ps1`: anything that compiles or runs an editor or game |
+| `gpu` | 1 | anything that renders: `run_tests.ps1 -Gpu`, `editor_python.ps1 -Gpu`, `screenshot.ps1`, a game or editor with a window or `-RenderOffscreen`, frame export, the prefill |
 | `ubt-start` | 1 | internal: the first 3 s of each UnrealBuildTool start (`build.ps1`) |
 
 - Locks live in `%LOCALAPPDATA%\pooltool_unreal\locks\<pool>\slot<k>` and are shared by all
@@ -165,6 +166,27 @@ expose APIs and do not bind to each other, with three exceptions: C8 calls C5 (c
 input) and C4 (`GetMinimumElevation`); C11 and C12 bind C8's pointer and confirm events
 while they are active.
 
+**Demos (showing a package before C9 wires the game).** A package that has something to
+look at gives its own demo scene behind `-PtDemo=<Area>` (the area folder name: `Table`,
+`Cue`, `Camera`, `HUD`, `Menu`, `Viewer`, ...):
+
+- Its subsystem overrides `OnWorldBeginPlay(UWorld&)`, returns unless
+  `World.IsGameWorld()` and the command line has `-PtDemo=<Area>`
+  (`FParse::Value(FCommandLine::Get(), TEXT("-PtDemo="), Demo)`), then builds the scene
+  itself, with sample data: C3 a table and balls (a state from the mock or a golden shot),
+  C4 the cue at a ball, C5 its camera on that, C6 the HUD with sample values, C7 a menu,
+  C13 the viewer with `-PtMock -PtMode=viewer`. It may call other packages' frozen APIs (their
+  stubs do nothing until they land) and uses `FPtMockLink` or the fixtures, never a server.
+- When the scene is complete it logs exactly `[<Area>] demo ready` (to `LogPoolTool`).
+- `ue\tools\screenshot.ps1 -Out <file.png> -WaitLog '[<Area>] demo ready' -GameArgs
+  '-PtMock -PtDemo=<Area>'` then takes the picture. A demo that sets its own camera does so
+  in the same `OnWorldBeginPlay`; screenshot.ps1 falls back to `PtDefaultCamera` only when
+  no view target was set.
+- The skeleton's own demo is `-PtDemo=Core` (`Private/Mock/PtMockDemo.*`): a UMG panel built
+  in C++ in `RebuildWidget`, the pattern for C6 and C7 (no widget assets).
+- A demo changes nothing when `-PtDemo` names another area, and never runs in editor
+  worlds or tests.
+
 ## 8. Shared files (owner: the integrator)
 
 Wave C packages do not edit these; they ask in their report (`needs_from_others`):
@@ -192,6 +214,12 @@ Each package owns `Source/PoolToolUE/Public/<Area>/**` and `Private/<Area>/**` (
 `Scripts/import_<area>_*.py` / `build_<area>_*.py`, and its report `plan/wave-c/<ID>.md`.
 "Frozen API" lists what B1 declared and others call. GPU: whether the package needs the
 `gpu` lock for its own checks (its unit tests never do).
+
+**Screenshots** ("screenshots only" below: C3, C4, C5, C6, C7, C13): take them with
+`ue\tools\screenshot.ps1` from the package's demo (section 7, `-PtDemo=<Area>`, waiting for
+`[<Area>] demo ready`); it holds the locks itself. Write the PNGs outside the repository
+or under `ue\PoolToolUE\Saved\Screenshots\<ID>\` (ignored by git), name them in the report,
+and do not commit them.
 
 | ID | Area folders | Frozen API (header) | Calls | GPU |
 |---|---|---|---|---|
