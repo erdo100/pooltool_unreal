@@ -1,4 +1,4 @@
-// Owner: C1 (link). Stub by B1: creates the mock, or C1's WebSocket link once it exists.
+// Owner: C1 (link). Creates the mock for -PtMock, otherwise the WebSocket link, and connects it.
 
 #include "Link/PtLinkSubsystem.h"
 
@@ -53,7 +53,7 @@ void UPtLinkSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		if (!PtLaunch::UseMockLink())
 		{
-			UE_LOG(LogPoolTool, Warning, TEXT("[Link] no WebSocket link built yet; using the mock link"));
+			UE_LOG(LogPoolTool, Warning, TEXT("[Link] no WebSocket link could be built; using the mock link"));
 		}
 		TSharedRef<FPtMockLink> Mock = MakeShared<FPtMockLink>();
 		Mock->SetAutoRequest(true);

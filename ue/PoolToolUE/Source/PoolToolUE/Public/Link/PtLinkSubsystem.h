@@ -1,13 +1,14 @@
-// Owner: C1 (link). B1 wrote this stub; the public API below is frozen for wave C (other
-// packages call it). C1 may add members and replaces the bodies in PtLinkSubsystem.cpp.
+// Owner: C1 (link). The public API below is frozen for wave C (other packages call it).
 //
 // The one link of the running game: every package gets it here,
 //   IPtLink& Link = UPtLinkSubsystem::Get(this)->GetLink();
 // and never constructs a link itself. At startup (Initialize) it creates the link from
 // the command line (PtLaunch): -PtMock gives FPtMockLink, otherwise the WebSocket link
-// of C1 (PtCreateWebSocketLink); then it connects with FPtLinkOptions::FromCommandLine().
-// Until C1 lands, PtCreateWebSocketLink returns null and the mock stands in (with a
-// warning in the log).
+// (PtCreateWebSocketLink, Link/PtWebSocketLink.h); then it connects with
+// FPtLinkOptions::FromCommandLine(). In game mode without -PtServer that starts ptserver
+// (python from -PtPython or PtRuntimePaths); in viewer and export mode it connects to
+// -PtServer and the game quits when that connection closes. Deinitialize disconnects and
+// stops a server the link started.
 
 #pragma once
 
