@@ -149,8 +149,8 @@ private:
 	void HandleNewGameReply(int32 InGeneration, const TPtReply<FPtState>& Reply);
 	void HandleShotReply(int32 InGeneration, const TPtReply<FPtShotData>& Reply);
 	void HandleReplayReply(int32 InGeneration, bool bAsPlayedShot, const TPtReply<FPtShotData>& Reply);
-	void HandleStrikeContact(int32 InGeneration);
-	void HandleStrikeTimeout(int32 InGeneration);
+	void HandleStrikeContact(int32 InGeneration, int32 InStrike);
+	void HandleStrikeTimeout(int32 InGeneration, int32 InStrike);
 	void HandleLinkStatus(EPtLinkStatus Status);
 	void HandleLinkState(const FPtState& NewState);
 	void HandleResumedState(const FPtState& NewState);
@@ -225,6 +225,8 @@ private:
 	bool bShotInFlight = false;
 	bool bAwaitingShotState = false;
 	bool bStrikeContact = false;
+	/** Counts strikes: C4 reports a still running strike's contact when the next begins. */
+	int32 StrikeSerial = 0;
 	bool bShotLostInFlight = false;
 	int32 ShotNumberAtShoot = 0;
 	TOptional<FPtShotData> PendingShot;

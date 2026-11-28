@@ -120,6 +120,20 @@ namespace PtFlowTest
 			return Stroke;
 		}
 
+		/**
+		 * Deliver the shot's answer, then tick until it plays: C4 reports the cue's contact from
+		 * its tick (the stub at once), and the flow waits for both.
+		 */
+		int32 FlushShot()
+		{
+			const int32 Delivered = MockLink->Flush();
+			for (int32 Tick = 0; Tick < 300 && Phase() == EPtGamePhase::Shooting; ++Tick)
+			{
+				TestWorld.Tick(1.0f / 30.0f);
+			}
+			return Delivered;
+		}
+
 		/** Tick the world (and C2's clock) until the phase is no longer Watching. */
 		bool TickUntilWatched(float DeltaSeconds = 0.25f, int32 MaxTicks = 200)
 		{
@@ -260,7 +274,7 @@ bool FPtGameFlowWholeGameTest::RunTest(const FString& GameType)
 	// -- Shot 1, watched to its end ----------------------------------------------------------
 	H.Input->OnShootRequested.Broadcast(H.Stroke(3.5, 47.0));
 	PT_REQUIRE_PHASE(H, EPtGamePhase::Shooting, TEXT("shoot sent"));
-	H.Flush();
+	H.FlushShot();
 	PT_REQUIRE_PHASE(H, EPtGamePhase::Watching, TEXT("shot 1 came back"));
 	TestEqual(TEXT("OnShotPlayed once"), H.ShotsPlayed, 1);
 	TestTrue(TEXT("C2 plays it"), H.Playback->HasShot());
@@ -299,7 +313,7 @@ bool FPtGameFlowWholeGameTest::RunTest(const FString& GameType)
 
 	// -- Shot 2: paused while it plays, then skipped -------------------------------------------
 	H.Input->OnShootRequested.Broadcast(H.Stroke(2.5, 120.0));
-	H.Flush();
+	H.FlushShot();
 	PT_REQUIRE_PHASE(H, EPtGamePhase::Watching, TEXT("shot 2 came back"));
 	H.TestWorld.Tick(0.25f);
 	const double PlayedBeforePause = H.Playback->GetTime();
@@ -320,7 +334,7 @@ bool FPtGameFlowWholeGameTest::RunTest(const FString& GameType)
 	H.Link->ScriptNextShot(false, TEXT("the cue ball was pocketed"));
 	H.Input->OnShootRequested.Broadcast(H.Stroke(4.0, 200.0));
 	H.Mock().SetBallInHand(PtProtocol::BallInHand::Anywhere); // the server's state after the foul
-	H.Flush();
+	H.FlushShot();
 	PT_REQUIRE_PHASE(H, EPtGamePhase::Watching, TEXT("foul shot came back"));
 	TestTrue(TEXT("result: a foul"), H.Flow->GetLastResult().IsSet() && !H.Flow->GetLastResult()->bLegal);
 	TestTrue(TEXT("no foul message before the shot is seen"), !H.Flow->GetMessage().Contains(TEXT("Foul")));
@@ -371,6 +385,8 @@ bool FPtGameFlowWholeGameTest::RunTest(const FString& GameType)
 		TestEqual(TEXT("call shot: input mode"), Name(H.Input->GetInputMode()), Name(EPtInputMode::CallShot));
 		H.Flow->Shoot(H.Stroke(2.0, 10.0));
 		TestEqual(TEXT("no shot before the call"), H.NumShootRequests(), 3);
+		H.Input->OnCancel.Broadcast();
+		PT_EXPECT_PHASE(H, EPtGamePhase::CallShot, TEXT("Esc during the call is C12's"));
 		const FPtState& State = H.State();
 		const FString Ball = State.LegalTargets.Num() > 0 ? State.LegalTargets[0] : FString();
 		const FString Pocket = State.Table.IsSet() && State.Table->Pockets.Num() > 0 ? State.Table->Pockets[0].Id : FString();
@@ -386,7 +402,7 @@ bool FPtGameFlowWholeGameTest::RunTest(const FString& GameType)
 		TestFalse(TEXT("C12 ended"), H.CallShot->IsActive());
 		TestEqual(TEXT("the call is in the state"), H.State().BallCall.Get(FString()), Ball);
 		H.Input->OnShootRequested.Broadcast(H.Stroke(3.0, 80.0));
-		H.Flush();
+		H.FlushShot();
 		PT_REQUIRE_PHASE(H, EPtGamePhase::Watching, TEXT("called shot came back"));
 		H.Input->OnNextShot.Broadcast();
 		PT_REQUIRE_PHASE(H, EPtGamePhase::CallShot, TEXT("the next shot needs a call too"));
@@ -425,7 +441,8 @@ bool FPtGameFlowWholeGameTest::RunTest(const FString& GameType)
 		H.Link->SetStateFilter(nullptr);
 		H.Input->OnShootRequested.Broadcast(H.Stroke(3.0, 80.0));
 		TestEqual(TEXT("the picked ball is sent"), H.Mock().GetShootRequests().Last().CueBall.Get(FString()), Choice[1]);
-		H.Flush();
+		H.FlushShot();
+		PT_REQUIRE_PHASE(H, EPtGamePhase::Watching, TEXT("picked shot came back"));
 		H.Input->OnNextShot.Broadcast();
 		PT_REQUIRE_PHASE(H, EPtGamePhase::Aiming, TEXT("after the picked shot"));
 		TestEqual(TEXT("next turn: the state's cue ball"), H.Flow->GetCueBallId(), H.State().CueBall);
@@ -459,7 +476,7 @@ bool FPtGameFlowWholeGameTest::RunTest(const FString& GameType)
 	// -- Game over, a replay of the last shot, back to the menu ----------------------------------
 	H.Link->ScriptNextShot(true, FString(), true, TEXT("Ann"));
 	H.Input->OnShootRequested.Broadcast(H.Stroke(5.0, 300.0));
-	H.Flush();
+	H.FlushShot();
 	PT_REQUIRE_PHASE(H, EPtGamePhase::Watching, TEXT("last shot came back"));
 	H.Input->OnNextShot.Broadcast();
 	PT_REQUIRE_PHASE(H, EPtGamePhase::GameOver, TEXT("game over"));
@@ -521,8 +538,12 @@ bool FPtGameFlowPauseWhileShootingTest::RunTest(const FString& Parameters)
 	PT_REQUIRE_PHASE(H, EPtGamePhase::Paused, TEXT("paused while shooting"));
 	H.Flush();
 	PT_REQUIRE_PHASE(H, EPtGamePhase::Paused, TEXT("shot came back while paused"));
+	for (int32 Tick = 0; Tick < 3; ++Tick)
+	{
+		H.TestWorld.Tick(1.0f); // the cue's strike (C4) ends under the pause menu; playback must not run
+	}
+	PT_REQUIRE_PHASE(H, EPtGamePhase::Paused, TEXT("still paused"));
 	TestTrue(TEXT("C2 has it, paused"), H.Playback->HasShot() && H.Playback->IsPaused());
-	H.TestWorld.Tick(1.0f);
 	TestEqual(TEXT("it does not run"), H.Playback->GetTime(), 0.0);
 	H.Flow->SetPaused(false);
 	PT_REQUIRE_PHASE(H, EPtGamePhase::Watching, TEXT("resumed"));
@@ -620,7 +641,7 @@ bool FPtGameFlowErrorsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("message"), H.Flow->GetMessage().Contains(TEXT("The shot failed")));
 		TestEqual(TEXT("no shot played"), H.State().ShotNumber, 0);
 		H.Input->OnShootRequested.Broadcast(H.Stroke(3.0, 90.0));
-		H.Flush();
+		H.FlushShot();
 		PT_EXPECT_PHASE(H, EPtGamePhase::Watching, TEXT("the same shot again"));
 
 		// A new game from the pause menu while a shot plays: the old one is forgotten.

@@ -164,19 +164,20 @@ void UPtGameFlowSubsystem::Shoot(const FPtStroke& Stroke)
 	Refresh();
 
 	// The stroke animation runs while the server simulates; the shot plays once both are done.
+	const int32 Strike = ++StrikeSerial;
 	if (UPtCueSubsystem* Cue = Sub<UPtCueSubsystem>())
 	{
-		Cue->PlayStrike(Stroke, [WeakThis, ShotGeneration]
+		Cue->PlayStrike(Stroke, [WeakThis, ShotGeneration, Strike]
 		{
 			if (UPtGameFlowSubsystem* This = WeakThis.Get())
 			{
-				This->HandleStrikeContact(ShotGeneration);
+				This->HandleStrikeContact(ShotGeneration, Strike);
 			}
 		});
 	}
 	else
 	{
-		HandleStrikeContact(ShotGeneration);
+		HandleStrikeContact(ShotGeneration, Strike);
 	}
 }
 
@@ -1015,6 +1016,12 @@ void UPtGameFlowSubsystem::FinishWatching()
 	}
 	bWatching = false;
 	WatchedShot.Reset();
+	if (UPtPlaybackSubsystem* Playback = Sub<UPtPlaybackSubsystem>())
+	{
+		// Release the balls: C2 would otherwise pose them once more on its next tick (after a
+		// Seek to the exact end) and undo SyncBalls. C2 allows Stop inside OnFinished.
+		Playback->Stop();
+	}
 	if (PendingState.IsSet())
 	{
 		const FPtState Next = MoveTemp(PendingState.GetValue());
@@ -1078,13 +1085,14 @@ void UPtGameFlowSubsystem::StartStrikeTimeout()
 {
 	StopStrikeTimeout();
 	const int32 StrikeGeneration = Generation;
+	const int32 Strike = StrikeSerial;
 	TWeakObjectPtr<UPtGameFlowSubsystem> WeakThis(this);
-	StrikeTimeoutHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis, StrikeGeneration](float)
+	StrikeTimeoutHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis, StrikeGeneration, Strike](float)
 	{
 		if (UPtGameFlowSubsystem* This = WeakThis.Get())
 		{
 			This->StrikeTimeoutHandle.Reset();
-			This->HandleStrikeTimeout(StrikeGeneration);
+			This->HandleStrikeTimeout(StrikeGeneration, Strike);
 		}
 		return false; // once
 	}), PtGameFlowDetail::StrikeTimeoutSeconds);
@@ -1205,9 +1213,9 @@ void UPtGameFlowSubsystem::HandleReplayReply(int32 InGeneration, bool bAsPlayedS
 	WatchShot(Reply.Value.GetValue());
 }
 
-void UPtGameFlowSubsystem::HandleStrikeContact(int32 InGeneration)
+void UPtGameFlowSubsystem::HandleStrikeContact(int32 InGeneration, int32 InStrike)
 {
-	if (InGeneration != Generation || bStrikeContact)
+	if (InGeneration != Generation || InStrike != StrikeSerial || bStrikeContact)
 	{
 		return;
 	}
@@ -1215,15 +1223,15 @@ void UPtGameFlowSubsystem::HandleStrikeContact(int32 InGeneration)
 	TryStartWatching();
 }
 
-void UPtGameFlowSubsystem::HandleStrikeTimeout(int32 InGeneration)
+void UPtGameFlowSubsystem::HandleStrikeTimeout(int32 InGeneration, int32 InStrike)
 {
-	if (InGeneration != Generation || bStrikeContact || !PendingShot.IsSet())
+	if (InGeneration != Generation || InStrike != StrikeSerial || bStrikeContact || !PendingShot.IsSet())
 	{
 		return;
 	}
 	UE_LOG(LogPoolTool, Warning, TEXT("[Game] the cue did not report contact within %.0f s: the shot plays anyway"),
 		PtGameFlowDetail::StrikeTimeoutSeconds);
-	HandleStrikeContact(InGeneration);
+	HandleStrikeContact(InGeneration, InStrike);
 }
 
 void UPtGameFlowSubsystem::HandleLinkStatus(EPtLinkStatus Status)
@@ -1541,6 +1549,11 @@ void UPtGameFlowSubsystem::HandleCancel()
 	case EPtGamePhase::PickBall:
 		bPickDone = true; // keep state.cue_ball
 		Refresh();
+		return;
+	case EPtGamePhase::CallShot:
+		// C12 binds Esc while active (back from the pocket to the ball choice) and C9 cannot
+		// see its stage through the frozen API, so Esc stays C12's here; the pause menu
+		// comes with focus loss. needs_from_others: pause at C12's ball stage.
 		return;
 	default:
 		break;
