@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Viewer mockup</title>
+<style>
+:root{
+  --bg:#0f1319; --panel:#171d26; --panel2:#1e2632; --line:#2f3a4b;
+  --text:#dfe6ee; --dim:#8d9bb0;
+  --blue:#4ea1ff; --orange:#ffa23a; --violet:#b48cff; --yellow:#f2d65b;
+  --cloth:#1d5f8c; --cloth2:#17506f; --wood:#5a3a22;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--blue)}
+b,strong,.h{font-weight:600}
+.page{max-width:1180px;margin:0 auto;padding:16px}
+.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.bar .nav a{margin-right:12px}
+.note{color:var(--dim)}
+.note b{color:var(--text)}
+.tools{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 10px;padding:8px 10px;
+  background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.tools label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.scroll{overflow-x:auto}
+.stage{position:relative;width:1120px;height:700px;margin:0 auto;overflow:hidden;
+  border:1px solid var(--line);border-radius:6px;
+  background:radial-gradient(ellipse at 50% 40%,#26303d 0%,#141a22 70%)}
+.stage svg.scene{position:absolute;inset:0;width:100%;height:100%}
+.abs{position:absolute}
+.tag{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:3px;
+  font-size:12px}
+.blue{color:var(--blue)} .orange{color:var(--orange)} .violet{color:var(--violet)}
+.dim{color:var(--dim)}
+.panel{background:rgba(23,29,38,.86);border:1px solid var(--line);border-radius:6px;
+  padding:8px 10px}
+.btn{display:block;width:100%;text-align:left;padding:8px 12px;margin:0 0 8px;
+  background:var(--panel2);color:var(--text);border:1px solid var(--line);
+  border-radius:5px;font:inherit;cursor:pointer}
+.btn:hover,.btn:focus,.btn.sel{border-color:var(--blue);outline:none;
+  box-shadow:inset 3px 0 0 var(--blue)}
+.btn small{display:block;color:var(--dim)}
+kbd{font:12px ui-monospace,Consolas,monospace;padding:0 5px;border:1px solid var(--line);
+  border-bottom-width:2px;border-radius:3px;background:var(--panel2)}
+select,input[type=number]{font:inherit;color:var(--text);background:var(--panel2);
+  border:1px solid var(--line);border-radius:4px;padding:3px 6px}
+table.rows{border-collapse:collapse;width:100%}
+table.rows td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
+table.rows tr:first-child td{border-top:0}
+.chk{display:inline-block;width:16px;height:16px;border:1px solid var(--dim);
+  border-radius:3px;vertical-align:-3px;text-align:center;line-height:14px;
+  font-size:12px}
+.chk.on{border-color:var(--blue);color:var(--blue)}
+.chk.on::before{content:"\2713"}
+.state{font-size:12px}
+@media (prefers-reduced-motion:no-preference){
+  .glow{animation:glow 1s ease-in-out infinite alternate}
+  @keyframes glow{from{opacity:.7}to{opacity:1}}
+}
+</style>
+</head>
+<body>
+<div class="page">
+<div class="bar nav"><a href="index.html">All screens</a> <a href="hud.html">In-game HUD</a> <a href="main_menu.html">Main menu</a> <a href="game_setup.html">Game setup</a> <a href="settings.html">Settings</a> <b>Viewer</b></div>
+<p class="note">The shot viewer of <code>pt.show()</code>: next and previous shot, parallel mode with all shots at once, and a title. The list and the bottom bar are new in the Unreal viewer; keys are the ones pooltool has. Click the buttons or press <kbd>n</kbd>, <kbd>p</kbd>, <kbd>enter</kbd>.</p>
+
+<div class="scroll"><div class="stage">
+<svg class="scene" viewBox="0 0 1120 700" preserveAspectRatio="none" aria-hidden="true">
+<rect x="286.0" y="203.0" width="588" height="338" rx="14"
+  fill="var(--wood)"/>
+<rect x="306.0" y="223.0" width="548" height="298" rx="6"
+  fill="#0c4766"/>
+<rect x="320.0" y="237.0" width="520" height="270" fill="var(--cloth)"/>
+<circle cx="320.0" cy="237.0" r="19" fill="#05080c"/><circle cx="840.0" cy="237.0" r="19" fill="#05080c"/><circle cx="320.0" cy="507.0" r="19" fill="#05080c"/><circle cx="840.0" cy="507.0" r="19" fill="#05080c"/><circle cx="320.0" cy="372" r="19" fill="#05080c"/><circle cx="840.0" cy="372" r="19" fill="#05080c"/>
+<circle cx="710.0" cy="372" r="2" fill="#fff6"/>
+<line x1="450.0" y1="237.0" x2="450.0" y2="507.0"
+  stroke="#fff3" stroke-width="1" stroke-dasharray="4 5"/>
+<g class="shotpath" data-i="0"><path d="M460.0 412 L750.0 362 L880.0 261.0" fill="none" stroke="#4ea1ff" stroke-width="3" stroke-linejoin="round" stroke-dasharray="1 0"/><circle cx="460.0" cy="412" r="9" fill="none" stroke="#4ea1ff" stroke-width="2"/></g><g class="shotpath" data-i="1"><path d="M460.0 412 L620.0 247.0 L840.0 402" fill="none" stroke="#b48cff" stroke-width="3" stroke-linejoin="round" stroke-dasharray="1 0"/><circle cx="460.0" cy="412" r="9" fill="none" stroke="#b48cff" stroke-width="2"/></g><g class="shotpath" data-i="2"><path d="M470.0 432 L740.0 492 L840.0 277.0" fill="none" stroke="#ffa23a" stroke-width="3" stroke-linejoin="round" stroke-dasharray="1 0"/><circle cx="470.0" cy="432" r="9" fill="none" stroke="#ffa23a" stroke-width="2"/></g><g class="shotpath" data-i="3"><path d="M480.0 392 L380.0 249.0 L720.0 497.0" fill="none" stroke="#f2d65b" stroke-width="3" stroke-linejoin="round" stroke-dasharray="1 0"/><circle cx="480.0" cy="392" r="9" fill="none" stroke="#f2d65b" stroke-width="2"/></g><g class="shotpath" data-i="4"><path d="M440.0 312 L650.0 499.0 L860.0 322" fill="none" stroke="#4ea1ff" stroke-width="3" stroke-linejoin="round" stroke-dasharray="1 0"/><circle cx="440.0" cy="312" r="9" fill="none" stroke="#4ea1ff" stroke-width="2"/></g><g class="shotpath" data-i="5"><path d="M520.0 372 L880.0 442" fill="none" stroke="#b48cff" stroke-width="3" stroke-linejoin="round" stroke-dasharray="1 0"/><circle cx="520.0" cy="372" r="9" fill="none" stroke="#b48cff" stroke-width="2"/></g><g opacity="1.0"><circle cx="460.0" cy="412" r="13" fill="#f4f1e8" stroke="#0006" stroke-width="1"/><circle cx="460.0" cy="412" r="7.15" fill="#fff" opacity="0"/></g><g opacity="1.0"><circle cx="620.0" cy="360" r="13" fill="#f2d65b" stroke="#0006" stroke-width="1"/><circle cx="620.0" cy="360" r="7.15" fill="#fff" opacity="0.9"/><text x="620.0" y="364" text-anchor="middle" font-size="11" fill="#111">1</text></g><g opacity="1.0"><circle cx="750.0" cy="362" r="13" fill="#3d6fd1" stroke="#0006" stroke-width="1"/><circle cx="750.0" cy="362" r="7.15" fill="#fff" opacity="0.9"/><text x="750.0" y="366" text-anchor="middle" font-size="11" fill="#fff">2</text></g></svg>
+<div class="abs" style="left:50%;top:12px;transform:translateX(-50%);text-align:center">
+  <span class="panel" id="title">Practice session, Nine Ball</span>
+  <div class="dim" id="sub" style="margin-top:4px"></div></div>
+<div class="abs panel" style="left:14px;top:12px;width:230px;max-height:560px;overflow:auto">
+  <div class="h" style="margin-bottom:6px">Shots <span class="dim">(6)</span></div>
+  <button class="btn" data-i="0"><b>1.</b> Break<small>7.8 s &middot; 14 events</small></button><button class="btn" data-i="1"><b>2.</b> Safety on the 1<small>5.1 s &middot; 9 events</small></button><button class="btn" data-i="2"><b>3.</b> Cut the 2 to the side<small>4.2 s &middot; 7 events</small></button><button class="btn" data-i="3"><b>4.</b> Bank the 3<small>6.4 s &middot; 11 events</small></button><button class="btn" data-i="4"><b>5.</b> Kick to the 4<small>5.9 s &middot; 10 events</small></button><button class="btn" data-i="5"><b>6.</b> Run out the 9<small>3.7 s &middot; 6 events</small></button>
+</div>
+<div class="abs panel" style="right:14px;top:12px;width:230px">
+  <div class="h">Controls</div>
+  <div><kbd>n</kbd> next shot &middot; <kbd>p</kbd> previous shot</div>
+  <div><kbd>enter</kbd> parallel mode on or off</div>
+  <div><kbd>space</kbd> pause &middot; <kbd>r</kbd> restart</div>
+  <div><kbd>&larr;</kbd> <kbd>&rarr;</kbd> rewind, fast forward (paused)</div>
+  <div><kbd>&uarr;</kbd> <kbd>&darr;</kbd> speed up, slow down</div>
+  <div><kbd>1</kbd> save camera &middot; <kbd>2</kbd> load camera</div>
+  <div><kbd>esc</kbd> close the viewer</div>
+</div>
+<div class="abs panel" style="left:260px;right:14px;bottom:12px">
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button class="btn" id="prev" style="width:auto;margin:0">&#9664; Previous</button>
+    <button class="btn" id="pause" style="width:auto;margin:0">&#10074;&#10074; Pause</button>
+    <button class="btn" id="next" style="width:auto;margin:0">Next &#9654;</button>
+    <button class="btn" id="par" style="width:auto;margin:0">Parallel: off</button>
+    <span class="dim">Speed</span><b id="spd">1x</b>
+    <span style="flex:1"></span><span id="pos"></span>
+  </div>
+  <div style="position:relative;height:14px;margin-top:8px;background:#3a4558;
+    border-radius:3px"><div id="bar" style="height:100%;width:30%;border-radius:3px;
+    background:linear-gradient(90deg,#4ea1ff,#b48cff)"></div></div>
+  <div class="dim" style="display:flex;justify-content:space-between">
+    <span id="t0">0.0 s</span><span id="t1"></span></div>
+</div>
+<div class="abs dim" style="right:14px;bottom:110px;text-align:right" id="pmode"></div>
+</div></div>
+<table class="rows" style="margin-top:12px">
+<tr><td class="h">Title</td><td>The <code>title</code> argument of <code>show()</code>, top
+ centre. Without one pooltool shows <i>Press &lt;esc&gt; to continue program execution</i>.</td></tr>
+<tr><td class="h">Parallel mode</td><td>All shots at once from the same starting layout, each
+ path in its own colour; the colour is never the only cue, the list on the left carries
+ the same number and a numbered ring marks each shot's start.</td></tr>
+<tr><td class="h">One shot only</td><td>With a single shot the list, previous and next, and
+ parallel mode are hidden; only the title and playback remain.</td></tr>
+<tr><td class="h">Closing</td><td><kbd>esc</kbd> answers the server's <code>show</code> request
+ with <code>ack</code>; the Python call returns.</td></tr>
+</table>
+</div>
+<script>
+const SH=[["Break", 7.8], ["Safety on the 1", 5.1], ["Cut the 2 to the side", 4.2], ["Bank the 3", 6.4], ["Kick to the 4", 5.9], ["Run out the 9", 3.7]];
+let cur=0,par=false,paused=false,speed=1;
+const $=id=>document.getElementById(id);
+function render(){
+  document.querySelectorAll('.btn[data-i]').forEach(b=>b.classList.toggle('sel',!par&&+b.dataset.i===cur));
+  document.querySelectorAll('.shotpath').forEach(g=>{
+    const on=par||+g.dataset.i===cur;g.style.display=on?'':'none';
+    g.style.opacity=par?'.9':'1';
+    g.firstChild.setAttribute('stroke-dasharray',par?(['1 0','8 4','2 4','10 3 2 3','6 6','1 0'][+g.dataset.i]):'1 0');
+  });
+  $('par').textContent='Parallel: '+(par?'on':'off');
+  $('pause').innerHTML=paused?'&#9654; Play':'&#10074;&#10074; Pause';
+  $('spd').textContent=speed+'x';
+  $('pos').textContent=par?('All '+SH.length+' shots'):('Shot '+(cur+1)+' of '+SH.length);
+  $('sub').textContent=par?'Parallel view':SH[cur][0];
+  $('t1').textContent=(par?Math.max(...SH.map(s=>s[1])):SH[cur][1]).toFixed(1)+' s';
+  $('pmode').textContent=par?'Shots shown: 1 to '+SH.length+' (dash patterns match the list)':'';
+}
+$('next').onclick=()=>{cur=(cur+1)%SH.length;render()};
+$('prev').onclick=()=>{cur=(cur+SH.length-1)%SH.length;render()};
+$('par').onclick=()=>{par=!par;render()};
+$('pause').onclick=()=>{paused=!paused;render()};
+document.querySelectorAll('.btn[data-i]').forEach(b=>b.onclick=()=>{cur=+b.dataset.i;par=false;render()});
+document.addEventListener('keydown',e=>{
+  if(e.key==='n')$('next').click();else if(e.key==='p')$('prev').click();
+  else if(e.key==='Enter')$('par').click();else if(e.key===' '){e.preventDefault();$('pause').click();}
+  else if(e.key==='ArrowUp'){speed=Math.min(8,speed*2);render();}
+  else if(e.key==='ArrowDown'){speed=Math.max(0.125,speed/2);render();}
+});
+render();
+</script>
+</body>
+</html>

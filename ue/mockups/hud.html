@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HUD mockup</title>
+<style>
+:root{
+  --bg:#0f1319; --panel:#171d26; --panel2:#1e2632; --line:#2f3a4b;
+  --text:#dfe6ee; --dim:#8d9bb0;
+  --blue:#4ea1ff; --orange:#ffa23a; --violet:#b48cff; --yellow:#f2d65b;
+  --cloth:#1d5f8c; --cloth2:#17506f; --wood:#5a3a22;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--blue)}
+b,strong,.h{font-weight:600}
+.page{max-width:1180px;margin:0 auto;padding:16px}
+.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.bar .nav a{margin-right:12px}
+.note{color:var(--dim)}
+.note b{color:var(--text)}
+.tools{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 10px;padding:8px 10px;
+  background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.tools label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.scroll{overflow-x:auto}
+.stage{position:relative;width:1120px;height:700px;margin:0 auto;overflow:hidden;
+  border:1px solid var(--line);border-radius:6px;
+  background:radial-gradient(ellipse at 50% 40%,#26303d 0%,#141a22 70%)}
+.stage svg.scene{position:absolute;inset:0;width:100%;height:100%}
+.abs{position:absolute}
+.tag{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:3px;
+  font-size:12px}
+.blue{color:var(--blue)} .orange{color:var(--orange)} .violet{color:var(--violet)}
+.dim{color:var(--dim)}
+.panel{background:rgba(23,29,38,.86);border:1px solid var(--line);border-radius:6px;
+  padding:8px 10px}
+.btn{display:block;width:100%;text-align:left;padding:8px 12px;margin:0 0 8px;
+  background:var(--panel2);color:var(--text);border:1px solid var(--line);
+  border-radius:5px;font:inherit;cursor:pointer}
+.btn:hover,.btn:focus,.btn.sel{border-color:var(--blue);outline:none;
+  box-shadow:inset 3px 0 0 var(--blue)}
+.btn small{display:block;color:var(--dim)}
+kbd{font:12px ui-monospace,Consolas,monospace;padding:0 5px;border:1px solid var(--line);
+  border-bottom-width:2px;border-radius:3px;background:var(--panel2)}
+select,input[type=number]{font:inherit;color:var(--text);background:var(--panel2);
+  border:1px solid var(--line);border-radius:4px;padding:3px 6px}
+table.rows{border-collapse:collapse;width:100%}
+table.rows td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
+table.rows tr:first-child td{border-top:0}
+.chk{display:inline-block;width:16px;height:16px;border:1px solid var(--dim);
+  border-radius:3px;vertical-align:-3px;text-align:center;line-height:14px;
+  font-size:12px}
+.chk.on{border-color:var(--blue);color:var(--blue)}
+.chk.on::before{content:"\2713"}
+.state{font-size:12px}
+@media (prefers-reduced-motion:no-preference){
+  .glow{animation:glow 1s ease-in-out infinite alternate}
+  @keyframes glow{from{opacity:.7}to{opacity:1}}
+}
+</style>
+</head>
+<body>
+<div class="page">
+<div class="bar nav"><a href="index.html">All screens</a> <b>In-game HUD</b> <a href="main_menu.html">Main menu</a> <a href="game_setup.html">Game setup</a> <a href="settings.html">Settings</a> <a href="viewer.html">Viewer</a></div>
+<p class="note">In-game HUD, mirroring <code>pooltool/ani/hud.py</code>. Toggle the parts below the bar; <kbd>h</kbd> works on this page too. The table is only a backdrop.</p>
+
+<div class="tools">
+  <b>Show</b>
+  <label><input type="checkbox" id="tHelp"> help overlay (h)</label>
+  <label><input type="checkbox" id="tBih" checked> ball in hand</label>
+  <label><input type="checkbox" id="tLog" checked> log window</label>
+  <label><input type="checkbox" id="tOver"> game over</label>
+</div>
+<div class="scroll"><div class="stage" id="stage">
+<svg class="scene" viewBox="0 0 1120 700" preserveAspectRatio="none" aria-hidden="true">
+<rect x="136.0" y="188.0" width="668" height="368" rx="14"
+  fill="var(--wood)"/>
+<rect x="156.0" y="208.0" width="628" height="328" rx="6"
+  fill="#0c4766"/>
+<rect x="170.0" y="222.0" width="600" height="300" fill="var(--cloth)"/>
+<circle cx="170.0" cy="222.0" r="19" fill="#05080c"/><circle cx="770.0" cy="222.0" r="19" fill="#05080c"/><circle cx="170.0" cy="522.0" r="19" fill="#05080c"/><circle cx="770.0" cy="522.0" r="19" fill="#05080c"/><circle cx="170.0" cy="372" r="19" fill="#05080c"/><circle cx="770.0" cy="372" r="19" fill="#05080c"/>
+<circle cx="620.0" cy="372" r="2" fill="#fff6"/>
+<line x1="320.0" y1="222.0" x2="320.0" y2="522.0"
+  stroke="#fff3" stroke-width="1" stroke-dasharray="4 5"/>
+<g opacity="1.0"><circle cx="602.0" cy="372" r="13" fill="#f2d65b" stroke="#0006" stroke-width="1"/><circle cx="602.0" cy="372" r="7.15" fill="#fff" opacity="0.9"/><text x="602.0" y="376" text-anchor="middle" font-size="11" fill="#111">1</text></g><g opacity="1.0"><circle cx="624.5" cy="359" r="13" fill="#3d6fd1" stroke="#0006" stroke-width="1"/><circle cx="624.5" cy="359" r="7.15" fill="#fff" opacity="0.9"/><text x="624.5" y="363" text-anchor="middle" font-size="11" fill="#fff">2</text></g><g opacity="1.0"><circle cx="624.5" cy="385" r="13" fill="#d9824a" stroke="#0006" stroke-width="1"/><circle cx="624.5" cy="385" r="7.15" fill="#fff" opacity="0.9"/><text x="624.5" y="389" text-anchor="middle" font-size="11" fill="#111">3</text></g><g opacity="1.0"><circle cx="647.0" cy="346" r="13" fill="#7a4fc4" stroke="#0006" stroke-width="1"/><circle cx="647.0" cy="346" r="7.15" fill="#fff" opacity="0.9"/><text x="647.0" y="350" text-anchor="middle" font-size="11" fill="#fff">4</text></g><g opacity="1.0"><circle cx="647.0" cy="372" r="13" fill="#f4f1e8" stroke="#0006" stroke-width="1"/><clipPath id="cp9"><circle cx="647.0" cy="372" r="13"/></clipPath><rect x="634.0" y="366.54" width="26" height="10.92" fill="#f2d65b" clip-path="url(#cp9)"/><circle cx="647.0" cy="372" r="7.15" fill="#fff" opacity="0.9"/><text x="647.0" y="376" text-anchor="middle" font-size="11" fill="#111">9</text></g><g opacity="1.0"><circle cx="647.0" cy="398" r="13" fill="#e8892b" stroke="#0006" stroke-width="1"/><circle cx="647.0" cy="398" r="7.15" fill="#fff" opacity="0.9"/><text x="647.0" y="402" text-anchor="middle" font-size="11" fill="#111">5</text></g><g opacity="1.0"><circle cx="669.5" cy="359" r="13" fill="#3a9aa8" stroke="#0006" stroke-width="1"/><circle cx="669.5" cy="359" r="7.15" fill="#fff" opacity="0.9"/><text x="669.5" y="363" text-anchor="middle" font-size="11" fill="#111">6</text></g><g opacity="1.0"><circle cx="669.5" cy="385" r="13" fill="#8c3b2a" stroke="#0006" stroke-width="1"/><circle cx="669.5" cy="385" r="7.15" fill="#fff" opacity="0.9"/><text x="669.5" y="389" text-anchor="middle" font-size="11" fill="#111">7</text></g><g opacity="1.0"><circle cx="692.0" cy="372" r="13" fill="#1b1b1f" stroke="#0006" stroke-width="1"/><circle cx="692.0" cy="372" r="7.15" fill="#fff" opacity="0.9"/><text x="692.0" y="376" text-anchor="middle" font-size="11" fill="#fff">8</text></g><g opacity="1.0"><circle cx="320.0" cy="412" r="13" fill="#f4f1e8" stroke="#0006" stroke-width="1"/><circle cx="320.0" cy="412" r="7.15" fill="#fff" opacity="0"/></g><line x1="320.0" y1="412" x2="587.0" y2="378" stroke="#fff" stroke-opacity=".5" stroke-dasharray="6 6"/><line x1="304.0" y1="416" x2="190.0" y2="464" stroke="#e8c58a" stroke-width="5" stroke-linecap="round"/></svg>
+
+<div class="abs" id="hint" style="left:14px;top:12px">
+  <span class="dim">Press <kbd>h</kbd> to toggle help</span></div>
+
+<div class="abs" id="banner" style="left:50%;top:14px;transform:translateX(-50%);
+  text-align:center">
+  <span class="panel" id="bannerText">Aim mode. Press <kbd>s</kbd> and stroke to shoot.</span>
+</div>
+
+<div class="abs panel" id="help" style="left:14px;top:40px;width:430px;display:none;
+  max-height:640px;overflow:auto"><div class="h" style="margin-top:8px">Exit</div><div>Leave <span class="dim">&ndash;</span> <kbd>escape</kbd></div><div class="h" style="margin-top:8px">Camera controls</div><div>Rotate <span class="dim">&ndash;</span> <kbd>mouse</kbd></div><div>Pan <span class="dim">&ndash;</span> <kbd>hold v + mouse</kbd></div><div>Zoom <span class="dim">&ndash;</span> <kbd>hold left-click + mouse</kbd></div><div class="h" style="margin-top:8px">Aim controls</div><div>Enter aim mode <span class="dim">&ndash;</span> <kbd>a</kbd></div><div>Apply english <span class="dim">&ndash;</span> <kbd>hold e + mouse</kbd></div><div>Elevate cue <span class="dim">&ndash;</span> <kbd>hold b + mouse</kbd></div><div>Adjust power <span class="dim">&ndash;</span> <kbd>hold x + mouse</kbd></div><div>Precise aiming <span class="dim">&ndash;</span> <kbd>hold f + mouse</kbd></div><div>Raise head <span class="dim">&ndash;</span> <kbd>hold t + mouse</kbd></div><div class="h" style="margin-top:8px">Shot controls</div><div>Stroke <span class="dim">&ndash;</span> <kbd>hold s (move mouse down then up)</kbd></div><div>Take next shot <span class="dim">&ndash;</span> <kbd>a</kbd></div><div>Undo shot <span class="dim">&ndash;</span> <kbd>z</kbd></div><div>Replay shot <span class="dim">&ndash;</span> <kbd>r</kbd></div><div>Pause shot <span class="dim">&ndash;</span> <kbd>space</kbd></div><div>Rewind <span class="dim">&ndash;</span> <kbd>hold left-arrow (must be paused)</kbd></div><div>Fast forward <span class="dim">&ndash;</span> <kbd>hold right-arrow (must be paused)</kbd></div><div>Slow down <span class="dim">&ndash;</span> <kbd>down-arrow</kbd></div><div>Speed up <span class="dim">&ndash;</span> <kbd>up-arrow</kbd></div><div class="h" style="margin-top:8px">Situational controls (not always active)</div><div>Call shot <span class="dim">&ndash;</span> <kbd>hold c (mouse, click to confirm ball, mouse, click to confirm pocket)</kbd></div><div>Move ball <span class="dim">&ndash;</span> <kbd>hold g (mouse, click confirm ball, mouse, click to confirm move)</kbd></div><div>Cue different ball <span class="dim">&ndash;</span> <kbd>hold q (mouse, click to confirm)</kbd></div></div>
+
+<div class="abs panel" id="stats" style="right:14px;top:12px;width:250px">
+  <div class="h" style="display:flex;justify-content:space-between">
+    <span class="blue">&#9654; Player 1</span><span class="blue">3</span></div>
+  <div class="dim" style="display:flex;justify-content:space-between">
+    <span>&nbsp;&nbsp;Player 2</span><span>5</span></div>
+  <div class="dim" style="margin-top:6px;border-top:1px solid var(--line);padding-top:6px">
+    Inning 4 &middot; Shot 11 &middot; 8 balls on table</div>
+  <div style="margin-top:4px"><span class="tag blue">active</span>
+    <span class="dim">marked by &#9654;, bold and blue</span></div>
+</div>
+
+<div class="abs panel glow orange" id="bih" style="right:14px;top:128px;width:250px">
+  <b>&#9888; BALL IN HAND</b>
+  <div class="dim">Anywhere on the table. Hold <kbd>g</kbd> to move the cue ball.</div>
+</div>
+
+<div class="abs panel" id="english" style="right:14px;top:206px;width:250px;
+  display:flex;gap:10px;align-items:center">
+  
+<svg width="110" height="110" viewBox="-55 -55 110 110" role="img"
+  aria-label="Cue tip contact point at a = 0.250, b = 0.400 on the cue ball">
+  <circle r="50" fill="#f4f1e8" stroke="#0007"/>
+  <circle r="25" fill="none" stroke="#2b3a52" stroke-width="1.5" stroke-dasharray="3 3"
+    cx="-12.5" cy="-20"/>
+  <line x1="-50" y1="0" x2="50" y2="0" stroke="#0004"/>
+  <line x1="0" y1="-50" x2="0" y2="50" stroke="#0004"/>
+  <g stroke="#1d5fd0" stroke-width="2.5" fill="none">
+    <circle cx="-12.5" cy="-20" r="6"/>
+    <line x1="-22" y1="-20" x2="-3" y2="-20"/><line x1="-12.5" y1="-29" x2="-12.5" y2="-11"/>
+  </g>
+</svg>
+  <div><div class="h">English</div><div>(0.250, 0.400)</div>
+    <div class="dim">a = side, b = height; tip outline dashed</div>
+    <div class="dim">hold <kbd>e</kbd> + mouse</div></div>
+</div>
+
+<div class="abs panel" id="jack" style="right:14px;top:350px;width:250px;
+  display:flex;gap:10px;align-items:center">
+  
+<svg width="120" height="92" viewBox="0 0 120 92" role="img"
+  aria-label="Cue elevation 18.00 degrees">
+  <path d="M104 10 A 90 90 0 0 1 104 82" fill="none" stroke="#5b6b82" stroke-width="2"/>
+  <g transform="rotate(18 104 46)">
+    <rect x="6" y="43" width="98" height="6" rx="3" fill="#e8c58a"/>
+    <rect x="6" y="43" width="8" height="6" rx="2" fill="#6b86a8"/>
+  </g>
+  <circle cx="104" cy="46" r="8" fill="#f4f1e8" stroke="#0007"/>
+</svg>
+  <div><div class="h">Jack</div><div>18.00 deg</div>
+    <div class="dim">cue elevation</div><div class="dim">hold <kbd>b</kbd> + mouse</div></div>
+</div>
+
+<div class="abs panel" id="power" style="right:14px;top:490px;width:250px">
+  <div style="display:flex;justify-content:space-between"><b>Power</b>
+    <span>2.50 m/s</span></div>
+  <div style="position:relative;height:16px;margin:6px 0;background:#3a4558;
+    border-radius:3px;overflow:hidden">
+    <div style="width:36%;height:100%;background:linear-gradient(90deg,#4ea1ff,#b48cff)"></div>
+    <div style="position:absolute;left:36%;top:0;bottom:0;width:2px;background:#fff"></div>
+  </div>
+  <div class="dim" style="display:flex;justify-content:space-between">
+    <span>0.05</span><span>hold <kbd>x</kbd> + mouse</span><span>7.00</span></div>
+</div>
+
+<div class="abs panel" id="log" style="left:14px;bottom:12px;width:520px"><div class="violet"><b>&bull;</b> <span class="dim">[info]</span> Player 2 must hit the 1 ball first.</div><div class="violet"><b>&bull;</b> <span class="dim">[info]</span> Ball in hand for Player 2.</div><div class="orange"><b>!</b> <span class="dim">[foul]</span> Scratch: the cue ball was pocketed.</div><div class="violet"><b>&bull;</b> <span class="dim">[info]</span> Player 1 broke. Ball 3 pocketed.</div><div class="blue"><b>+</b> <span class="dim">[ok]</span> Player 2 pocketed the 9 ball. Player 2 wins the rack.</div></div>
+
+<div class="abs dim" style="right:14px;bottom:12px;text-align:right">
+  pooltool<br>45 fps</div>
+</div></div>
+<table class="rows" style="margin-top:12px">
+<tr><td class="h">Active player</td><td>Today the active player is green. Here it is a
+ <b>&#9654; marker</b>, bold type and blue; the others are plain and grey.</td></tr>
+<tr><td class="h">Log window</td><td>Today good, neutral and bad messages are green, blue
+ and red. Here each line has a symbol and a word as well: <span class="blue">+ [ok]</span>,
+ <span class="violet">&bull; [info]</span>, <span class="orange">! [foul]</span>. Newest at
+ the bottom; ten lines at most, the new one fades in over 0.6 s.</td></tr>
+<tr><td class="h">Power bar</td><td>Today a red bar on grey. Here a blue-to-violet fill with a
+ white marker and the number; 0.05 to 7 m/s.</td></tr>
+<tr><td class="h">Ball in hand</td><td>Shown when the state's <code>ball_in_hand</code> is not
+ <code>NONE</code>; the second line names the option (<code>ANYWHERE</code>,
+ <code>BEHIND_LINE</code>, <code>SEMICIRCLE</code>) and glows slowly.</td></tr>
+<tr><td class="h">Hidden elements</td><td>Each element can be hidden alone
+ (<code>HUDElement</code>: help, logo, log, english, jack, power, stats, ball in hand);
+ the Settings screen has one switch for all of them.</td></tr>
+</table>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+function sync(){
+  $('help').style.display=$('tHelp').checked?'block':'none';
+  $('hint').style.display=$('tHelp').checked?'none':'block';
+  $('bih').style.display=$('tBih').checked?'block':'none';
+  $('log').style.display=$('tLog').checked?'block':'none';
+  $('bannerText').innerHTML=$('tOver').checked
+    ?'<b>Game over! Player 2 wins!</b> <span class="dim">Click to continue</span>'
+    :'Aim mode. Press <kbd>s</kbd> and stroke to shoot.';
+}
+for(const id of ['tHelp','tBih','tLog','tOver'])$(id).addEventListener('change',sync);
+document.addEventListener('keydown',e=>{if(e.key==='h'){$('tHelp').checked=!$('tHelp').checked;sync();}});
+sync();
+</script>
+</body>
+</html>
