@@ -16,7 +16,10 @@ origin, the cloth at Z = 0, pooltool's x along Unreal's Y and y along X):
   high; C3 moves it when a table differs.
 - ``PtLamp`` (rect light over the table at pooltool's lights_height, 1.99 m), ``PtFill``
   (dim directional light), ``PtSkyLight`` and ``PtExposure`` (unbound post process volume
-  with fixed exposure): plain, even light that D2 refines.
+  with fixed exposure): plain, even light that D2 refines. C3 moves ``PtLamp`` at runtime
+  to the table's centre, just under its lamp mesh at the table's lights_height.
+- No room mesh yet. One added later carries the actor tag ``PtRoom``: C7's "Room" setting
+  hides the actors with that tag.
 - ``PtDefaultCamera`` behind the head rail looking at the table centre.
 
 The actors are placed in the outliner folder PoolTool. Running it again replaces the

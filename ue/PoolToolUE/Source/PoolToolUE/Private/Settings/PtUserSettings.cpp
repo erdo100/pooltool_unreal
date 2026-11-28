@@ -150,14 +150,23 @@ FName UPtUserSettings::GetCaromClothName() const
 
 void UPtUserSettings::ApplyCaromLook(UPtTableSubsystem& Tables) const
 {
+	// Only what changes: each setter rebuilds a carom table that is shown.
 	const TArray<FName> Styles = Tables.GetCaromStyles();
 	const FName Style = GetCaromStyleName();
 	if (Styles.Num() > 0)
 	{
-		Tables.SetCaromStyle(!Style.IsNone() && Styles.Contains(Style) ? Style : Styles[0]);
+		const FName Wanted = !Style.IsNone() && Styles.Contains(Style) ? Style : Styles[0];
+		if (Tables.GetCaromStyle() != Wanted)
+		{
+			Tables.SetCaromStyle(Wanted);
+		}
 	}
 	const FName Cloth = GetCaromClothName();
-	Tables.SetCaromCloth(!Cloth.IsNone() && Tables.GetCaromCloths().Contains(Cloth) ? Cloth : FName());
+	const FName WantedCloth = !Cloth.IsNone() && Tables.GetCaromCloths().Contains(Cloth) ? Cloth : FName();
+	if (Tables.GetCaromCloth() != WantedCloth)
+	{
+		Tables.SetCaromCloth(WantedCloth);
+	}
 }
 
 void UPtUserSettings::ApplyGraphicsToEngine()

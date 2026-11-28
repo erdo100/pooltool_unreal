@@ -10,6 +10,15 @@ measurements in `plan/wave-b/B1.md`.
 Read first: this file, `ue_port/CONTRACT.md` sections 2 to 4, your package's section
 below, and the frozen headers you call (`ue/PoolToolUE/Source/PoolToolUE/Public/...`).
 
+**Status after wave D1 (integration):** all fourteen wave C branches are merged into
+`unreal`, the packages are wired to each other (section 7, "Wiring"), and the game, the
+viewer and the frame export run end to end with the real ptserver. What D1 merged,
+changed and measured is in `plan/wave-d/D1.md`; the wave C reports stay in
+`plan/wave-c/<ID>.md` (C10 wrote none). This file stays the reference for commands,
+locks, layout and ownership; the "Frozen" rule of section 7 applied to wave C and is
+relaxed now: a change to another package's API goes through the integrator and is noted
+in section 9.
+
 ---
 
 ## 1. Commands (PowerShell, from the worktree root)
@@ -19,10 +28,16 @@ below, and the frozen headers you call (`ue/PoolToolUE/Source/PoolToolUE/Public/
 | `ue\tools\build.ps1` | Build the editor target (`-Target Game` for `PoolToolUE.exe`, `-Clean` to rebuild). Takes a `ue-build` slot. Clean build of a fresh worktree about 100 s, an edited .cpp about 5 s, nothing to do about 2 s. |
 | `ue\tools\run_tests.ps1 [-Filter PoolToolUE.<Area>] [-NoBuild]` | Builds, then runs the automation tests headless (`-nullrhi`, no window, no GPU, no Python); prints failures; exit 0 pass, 1 fail, 2 crash/no tests, 3 lock or build failed. About 15 s for the tests (35 s on the first run in a fresh worktree: the asset registry is scanned once). |
 | `ue\tools\run_tests.ps1 -Gpu [-Filter PoolToolGpu.<Area>]` | The rendering tests (`PoolToolGpu.*`): editor with `-RenderOffscreen`, also takes the `gpu` lock. |
+| `ue\tools\run_tests.ps1 -Python venv` (or `-Python <python.exe>`) | Also runs C1's server tests (`PoolToolUE.Link.Server.*`) against the real ptserver (sets `POOLTOOL_PYTHON` for the editor); without it they skip with a warning. About 26 s of tests instead of 16. |
 | `ue\tools\editor_python.ps1 -Script <file.py> [-Mode Editor] [-Gpu] [-Map /Game/...]` | Run an editor-Python script headless (commandlet by default). `-Mode Editor` runs a ticking editor, which quits when the script returns unless the script calls `unreal.EditorPythonScripting.set_keep_python_script_alive(True)` and later `False` (example: `ue\tools\editor\wait_for_compilation.py`). |
 | `ue\tools\rebuild_assets.ps1 [-Clean] [-Only <script>]` | Rebuild every generated asset: `Scripts\import_*.py`, then `Scripts\build_*.py`. Run it once in a fresh worktree before anything needs `Content/` (the level, tables, balls), and after every merge. |
 | `ue\tools\prefill_ddc.ps1` | Fill the shared shader cache with an offscreen editor on the default level (`gpu`). Done once by B1; rerun after new materials if you like. |
 | `ue\tools\screenshot.ps1 -Out <file.png> [-WaitLog '<text>'] [-GameArgs '<args>'] [-ResX 1280 -ResY 720] [-Count n -IntervalSeconds s] [-ViewTarget PtDefaultCamera]` | Start the game (`-game`, uncooked) offscreen with no window, wait for the ready condition (the log line `-WaitLog`, else the world has begun play; then `-WaitFrames` 30 and `-WaitSeconds` 2, and nothing compiling), write PNG(s) **with the UI** (UMG HUD and menus included), quit; prints the paths, exit 0 when they exist. Passes `-GameArgs` through, e.g. `-GameArgs '-PtMock -PtDemo=Table'` (in-process calls may also end with `-- -PtMock -PtDemo=Table`). Falls back to the level's `PtDefaultCamera` if no package set a view target. Takes `ue-build`, then `gpu`. About 15 to 20 s per run. |
+| `ue\tools\screenshot.ps1 -Out <file.png> -WaitLog '[Game] autoplay snapshot' -EachLog -Count <n+2> -WaitSeconds 0 -WaitFrames 2 -TimeoutMinutes 12 -GameArgs '-PtAutoplay=<n> -PtGameType=<TYPE> -PtPython=<python.exe>'` | A whole game without a person (section 7, "Autoplay"), from the main menu, with the real server: `-EachLog` takes the pictures after the first at each further log line with the wait text instead of `-IntervalSeconds` apart (before shot 1, while each shot plays, at the end). 50 to 120 s for 6 shots. |
+| `.venv\Scripts\python.exe ue\tools\viewer_check.py` | `pt.show(..., backend="unreal")` end to end: a three-cushion shot and a MultiSystem (parallel mode), photographed offscreen (`--interactive` opens a window for a person instead). Run from the checkout root with `PYTHONNOUSERSITE=1`; holds `ue-build` and `gpu`. |
+| `.venv\Scripts\python.exe ue\tools\export_check.py` | `ptserver.frames.export_frames` into every format, read back and compared; holds `ue-build` and `gpu`. Both scripts use `ue\tools\pt_unreal.py` (engine, project, offscreen and screenshot arguments, locks). |
+| `ue\tools\package.ps1 [-SkipAssets] [-SmokeOnly]` | C10: the bundled Python runtime (`ue\packaging\`), the game target, BuildCookRun, the runtime next to `PoolToolUE.exe`, its check, the numba warm-up, and a smoke test (the packaged game plays two autoplayed shots with the bundled server). About 3.5 min with `-SkipAssets`; output `ue\PoolToolUE\Packaged\Windows\` (1.4 GB, ignored by git). |
+| `ue\PoolToolCore\build_tests.cmd` | PoolToolCore's own tests (MSVC, no Unreal), with fixtures written by the venv's ptserver. |
 | `ue\tools\lock.ps1 status` / `clean` / `run -Pool gpu -- <cmd>` / `acquire` / `release` | The locks (section 3). |
 | `python ue\tools\make_protocol_samples.py` | Rewrites `ue\fixtures\protocol\` from a live ptserver (venv Python, `PYTHONPATH` = repo root). |
 
@@ -93,10 +108,16 @@ ue/tools/                      the tools of section 1
 runs along Unreal's Y, y along X (CONTRACT.md 4.4). The floor is at Z = -100 * height
 (-70.8 cm for every pooltool table). The level holds `PtTableAnchor` at the origin,
 `PtFloor`, `PtLamp`, `PtFill`, `PtSkyLight`, `PtExposure` and `PtDefaultCamera` (all with
-a tag of the same name, `Scripts/build_level.py`).
+a tag of the same name, `Scripts/build_level.py`). C3's `SpawnTable` moves `PtFloor` to the
+table's floor and `PtLamp` (the rect light) over the table's centre, just under the lamp
+mesh at `lights_height`; C5 hides the lamp mesh while its camera is above it (wave D).
 
 **Modes:** `-PtMode=game|viewer|export` (`PtLaunch::GetMode()`). Game mode is wired by C9,
 viewer mode by C13, export mode by C14. `-PtMock` replaces the server by `FPtMockLink`.
+Without `-PtMock`, game mode starts `python -m ptserver` itself (C1): the Python from
+`-PtPython=<python.exe>`, else `PtRuntimePaths` (the checkout's `.venv`, or the packaged
+runtime). A worktree has no `.venv`: without `-PtPython` the link logs `[Link] no Python
+at ...` and fails, so demos keep `-PtMock`.
 
 ## 5. Assets
 
@@ -163,12 +184,44 @@ Rules every subsystem follows:
 **Wiring:** game mode is wired by C9 (it binds C7's, C8's, C11's, C12's and the link's
 events and calls C2 to C6); viewer mode by C13; export mode by C14. The other packages
 expose APIs and do not bind to each other, with three exceptions: C8 calls C5 (camera
-input) and C4 (`GetMinimumElevation`); C11 and C12 bind C8's pointer and confirm events
-while they are active.
+input, and since wave D `SetCueElevation`) and C4 (`GetMinimumElevation`); C11 and C12 bind
+C8's pointer and confirm events (C12 also Esc) while they are active.
+
+Added in wave D (D1), all through the integrator:
+
+- C9 binds C8's added events: g, c, q in Aim (`OnRequestBallInHand`, `OnRequestCallShot`,
+  `OnRequestPickBall`) enter that phase when the state allows it; releasing that key
+  (`OnRequestLeave`) goes back to aiming (a placement in flight wins); a in Watch
+  (`OnRequestAim`) ends the playback; `OnScrub` seeks; `OnCueVisibilityChanged` hides the
+  cue in the view as pooltool does; `OnStrokeDraw` draws the cue back (C4's new
+  `SetDrawBack`). `OnUndoShot` stays unbound (no protocol message).
+- Esc in a call shot: C12 steps back from the pocket to the ball, and at the ball stage
+  broadcasts its new `OnBackOut`, on which C9 opens the pause menu.
+- C9 (and C13) give C3 the saved carom style and cloth before `SpawnTable`
+  (`UPtUserSettings::ApplyCaromLook`); the settings keep C3's style id and cloth name.
+- C9 shows why a game ended or did not start in the main menu (C7's new `SetNotice`).
+- C13 binds C8's `OnToggleParallel` (Enter) and `OnScrub`.
+- C5 hides the table's lamp mesh while its camera is above it (C3's request).
+
+**Autoplay (wave D).** `-PtAutoplay=<n>` (game mode; `-PtAutoplayDelay=<s>`, default 1;
+`-PtAutoplayQuit`) plays n strokes without a person through the packages a player uses:
+from the main menu (C7's setup page and start; `-PtGameType=` chooses the type) or in the
+`-PtDemo=Game` game; ball in hand through C11 (`Confirm` where `Begin` put the ball, then
+elsewhere if refused), calls through C12 (`HoverAt` and `Confirm` on the ball nearest the
+cue ball and its nearest pocket), picks through C12, strokes through C8's `SetStroke` and
+C9's `Shoot` (shots 2, 5, 8, ... aim away from every ball: a foul in the pocket games, so
+ball in hand follows). It logs `[Game] autoplay shot <k>: ...` per shot, `[Game] autoplay
+snapshot: ...` before shot 1, once while each shot plays and at the end (padded to n + 2
+lines, for `screenshot.ps1 -EachLog -Count <n+2>`), and `[Game] autoplay done: ...`.
 
 **Demos (showing a package before C9 wires the game).** A package that has something to
-look at gives its own demo scene behind `-PtDemo=<Area>` (the area folder name: `Table`,
-`Cue`, `Camera`, `HUD`, `Menu`, `Viewer`, ...):
+look at gives its own demo scene behind `-PtDemo=<Area>` (the area folder name). The demos
+that exist after wave C: `Core`, `Table` (options in `PtTableSubsystem.h`), `Cue`,
+`Camera`, `HUD`, `Menu`, `Input` (a self-check of the real input path), `BallInHand`,
+`Viewer` (with `-PtMock -PtMode=viewer`), and `Game` (C9: `-PtDemo=Game
+-PtGameType=<GAMETYPE>` starts that game at once, without the menu, and logs `[Game] demo
+ready` at its first aim; with `-PtMock` or with the real server). C14's export is
+exercised with `-PtMock -PtMode=export` (the mock requests pool_pot) and its GPU tests.
 
 - Its subsystem overrides `OnWorldBeginPlay(UWorld&)`, returns unless
   `World.IsGameWorld()` and the command line has `-PtDemo=<Area>`
@@ -321,7 +374,19 @@ size, read back, `PtImageFrame::Encode` (gray as pooltool), answer in parts; fra
 `PtProtocol::ExpectedFrameCount`. `-PtMock -PtMode=export` makes the mock request pool_pot
 at 230 x 144, 30 fps. Rendering tests `PoolToolGpu.Export.*` with `run_tests.ps1 -Gpu`.
 
-## 10. Known traps (found by B1)
+### API changes of wave D (D1)
+
+Added (nothing frozen was renamed): `UPtCueSubsystem::SetDrawBack(cm)` and
+`APtCueActor::SetDrawBack(m)`; `UPtCallShotSubsystem::OnBackOut`;
+`UPtMenuSubsystem::SetNotice` / `GetNotice`; `UPtUserSettings::CaromCloth`,
+`GetCaromClothName`, `ApplyCaromLook` (C7's `EPtClothColour`, `ClothColour`, `ClothRgb`
+and `ApplyClothColour` are gone: C3's styled table never read the geometry's cloth colour);
+`UPtViewerSubsystem::ToggleParallel`, `Scrub`; `UPtGameFlowSubsystem::StartAutoplay`,
+`IsAutoplaying`; `FPtMockLink::SimulateConnectionLoss` now fails the answers still queued
+with `Disconnected`, as its header said. Trajectory flag bit 2 `ABSENT` (CONTRACT 4.1, 4.3):
+a ball gone before the shot is hidden for the whole shot (`BallTrack::IsAbsent`).
+
+## 10. Known traps (found by B1; wave C and D added the later ones)
 
 - No `EditorStartupMap` in `DefaultEngine.ini`: the editor dies at its first tick ("Null
   assigned to TNotNull") when that map does not exist, which it does not in a fresh worktree.
@@ -334,3 +399,23 @@ at 230 x 144, 30 fps. Rendering tests `PoolToolGpu.Export.*` with `run_tests.ps1
 - Commit memory, not RAM, limits parallel clean builds: about 22 GB of the 36.7 GB commit
   limit are in use before any build; three clean builds in parallel reach about 35 GB. UBA
   delays compiler starts until memory is free, so builds slow down instead of failing.
+- (C14) An uncooked game compiles a material's shaders on demand and draws the default
+  material until then, and in `-game` a component gets no render proxy until PSO
+  precaching has finished. A scene built and captured in the same frame needs
+  `UMaterialInterface::EnsureIsComplete` and a wait for `IsPSOPrecaching()`, as
+  `PtExportRenderer.cpp` does.
+- (C9) Unreal calls a multicast delegate's listeners last bound first. A package that
+  binds C8's `OnCancel` while it is active (C12) runs before C9, which bound at the start.
+- (D1) The log redirector may hand early lines (the engine's echo of the command line)
+  to an output device added later: a log watcher that looks for text from the command
+  line must skip those lines (`PtScreenshotSubsystem.cpp` does).
+- (D1) Interchange's glTF import builds Nanite meshes by default, and the imported
+  materials lack Nanite's usage flag, so the game draws such a mesh with the default
+  material ("missing usage flag Nanite"). The import scripts switch Nanite off in the
+  pipeline (`build_nanite`). Editor subsystems such as `StaticMeshEditorSubsystem` do not
+  exist in a commandlet, so settings must go through the import pipeline.
+- (D1) A Python command line (`subprocess` with a list) quotes an argument with spaces as
+  a whole; Unreal then reads `-Key=` values only up to the first space. Pass values
+  without spaces from Python (`pt_unreal.screenshot_args` checks the wait text).
+- (D1) A camera above `lights_height` looks onto the table's lamp mesh; C5 hides the lamp
+  then. A top-down protocol camera in a test needs that, or its picture is the lamp.

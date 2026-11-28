@@ -672,3 +672,9 @@ and the viewer and export flows with a real Unreal. *Wave B (B1):* the drafts co
 in Unreal 5.8 as module `PoolToolUE` and pass the automation tests (golden fixtures,
 axes against FQuat/FRotator, every protocol message through Unreal's JSON); see
 `plan/wave-b/B1.md`.
+
+*Waves C and D (D1):* the Unreal side is built (fourteen packages, `plan/wave-c/`) and
+merged; the game (all five game types, with ball in hand, calls and fouls), `pt.show`
+with `backend="unreal"` and the frame export in every format ran end to end against
+ptserver with a real Unreal; see `plan/wave-d/D1.md`. Wave D added the trajectory flag
+`ABSENT` (4.1, 4.3) and the transport notes of section 2.

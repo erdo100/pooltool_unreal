@@ -22,7 +22,9 @@ Steps (each can be skipped, so a repeat run after a change takes only what chang
                                     for this folder; an installer runs
                                     PtRuntime\tools\warm_numba_cache.cmd at the install place,
                                     otherwise the first game start fills it, CONTRACT.md 2)
-  8. smoke test                     PoolToolUE.exe -nullrhi -PtMock -ExecCmds=quit: starts and
+  8. smoke test                     PoolToolUE.exe -nullrhi with the bundled server, two
+                                    autoplayed nine-ball shots (-PtAutoplay=2 -PtAutoplayQuit;
+                                    before wave D: -PtMock -ExecCmds=quit): starts and
                                     quits cleanly (exit 0), log checked for errors
 
 The Python for step 2 is, in this order: -Python, $env:POOLTOOL_UE_PYTHON,
@@ -185,20 +187,29 @@ try {
             if (-not (Test-Path $exe)) { throw "no $exe" }
             $log = Join-Path $PtLogDir "package-smoke-$stamp.log"
             $gameLog = Join-Path $PtLogDir "package-smoke-game-$stamp.log"
-            $smokeArgs = @('-nullrhi', '-nosound', '-unattended', '-nosplash', '-PtMock', '-ExecCmds=quit', "-abslog=$gameLog")
+            # Wave D: the real bundled server instead of -PtMock (whose fixtures are not
+            # packaged), and two autoplayed shots: proves that the packaged game finds
+            # PtRuntime (PtRuntimePaths), starts ptserver from it and plays.
+            $smokeArgs = @('-nullrhi', '-nosound', '-unattended', '-nosplash', '-PtDemo=Game', '-PtGameType=NINEBALL',
+                '-PtAutoplay=2', '-PtAutoplayDelay=0.5', '-PtAutoplayQuit', "-abslog=$gameLog")
             $watch = [Diagnostics.Stopwatch]::StartNew()
             $process = Start-Process -FilePath $exe -ArgumentList (($smokeArgs | ForEach-Object { Format-PtArgument $_ }) -join ' ') -PassThru -WindowStyle Hidden
             $handle = $process.Handle
-            if (-not $process.WaitForExit(180000)) {
+            if (-not $process.WaitForExit(300000)) {
                 & taskkill.exe /PID $process.Id /T /F | Out-Null
-                throw 'the packaged game did not quit within 180 s'
+                throw 'the packaged game did not quit within 300 s'
             }
             $watch.Stop()
-            Write-Host ("  PoolToolUE.exe -nullrhi -PtMock quit with exit code {0} after {1:N1} s" -f $process.ExitCode, $watch.Elapsed.TotalSeconds)
+            Write-Host ("  PoolToolUE.exe -nullrhi, nine-ball autoplay of 2 shots: exit code {0} after {1:N1} s" -f $process.ExitCode, $watch.Elapsed.TotalSeconds)
             if (Test-Path $gameLog) {
                 $errors = @(Select-String -Path $gameLog -Pattern 'Error:|Fatal error|Assertion failed|Unhandled Exception' | Select-Object -First 10)
                 $errors | ForEach-Object { Write-Host ('  log: ' + $_.Line.Trim()) }
-                Select-String -Path $gameLog -Pattern 'LogPoolTool' | Select-Object -First 8 | ForEach-Object { Write-Host ('  log: ' + $_.Line.Trim()) }
+                Select-String -Path $gameLog -Pattern '\[Link\] (started|ptserver|welcome)|\[Game\] autoplay (shot|done)' | Select-Object -First 12 |
+                    ForEach-Object { Write-Host ('  log: ' + $_.Line.Trim()) }
+                if (-not (Select-String -Path $gameLog -Pattern '\[Game\] autoplay done: NINEBALL, 2 shot\(s\) played' -Quiet)) {
+                    throw 'the packaged game did not play its two shots'
+                }
+                if (@(Select-String -Path $gameLog -Pattern 'LogPoolTool: Error').Count -gt 0) { throw 'the game logged errors' }
             } else { Write-Host '  (the game wrote no log)'; throw 'no log from the packaged game' }
             if ($process.ExitCode -ne 0) { throw "exit code $($process.ExitCode)" }
         }
