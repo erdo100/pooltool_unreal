@@ -43,7 +43,7 @@ build on the machine; `build.ps1` starts UnrealBuildTool itself with the right f
 - Never open the editor UI in a worktree while a build of the same worktree runs (Live
   Coding blocks the build). The tools pass `-NoLiveCoding`.
 - `plan/references/` (the carom table style photos) is not in git; C3 reads it from the main
-  checkout, `D:\Programming\Claude\pooltool_unreal\plan\references\`.
+  checkout, whose path its package prompt gives.
 - A worktree with a `.venv` junction: remove the junction with `rmdir` before removing the
   worktree (the plan's rule).
 
