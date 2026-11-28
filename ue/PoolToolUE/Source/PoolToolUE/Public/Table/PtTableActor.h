@@ -1,13 +1,24 @@
 // Owner: C3 (tables and balls). B1 wrote this stub; the members marked frozen are read by
 // other packages (C4 cue collision, C11 ball in hand, C12 pockets). C3 adds the rest.
+//
+// The actor stands at the world origin with no rotation, so its space is the world frame
+// of WAVE_C.md. A pool or snooker table shows pooltool's model as imported by
+// Scripts/import_table_models.py (/Game/PoolTool/Tables/<model>/SM_<model>, already in this
+// frame); a carom table (no model) is built procedurally (PtCaromTableBuilder) in a
+// style. The lamp over the table is a separate mesh that casts no shadow.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Core/PtProtocol.h"
 #include "GameFramework/Actor.h"
+#include "Table/PtCaromStyle.h"
 
 #include "PtTableActor.generated.h"
+
+class UProceduralMeshComponent;
+class UStaticMeshComponent;
+struct FPtCaromBuild;
 
 UCLASS()
 class POOLTOOLUE_API APtTableActor : public AActor
@@ -28,4 +39,52 @@ public:
 
 	/** Frozen: pocket centres in world centimetres, by pocket id (empty for carom tables). */
 	TMap<FString, FVector> GetPocketLocations() const;
+
+	// -- C3 ------------------------------------------------------------------------------
+
+	/**
+	 * (Re)build the table from Geometry: the model, or the procedural carom table in Style
+	 * with this cloth colour (linear). The model table's lamp uses Style too.
+	 */
+	void Build(const FPtCaromStyle& Style, const FLinearColor& ClothColor);
+
+	/** Whether this is a procedural table (no model, or the model asset is missing). */
+	bool IsProcedural() const { return bProcedural; }
+
+	/** Whether the model asset was missing and a plain stand-in was built instead. */
+	bool IsStandIn() const { return bStandIn; }
+
+	/** The procedural build (parts, diamonds, floor contacts), or null for a model table. */
+	const FPtCaromBuild* GetCaromBuild() const { return CaromBuild.Get(); }
+
+	/** The style the table was built in. */
+	FName GetStyleId() const { return StyleId; }
+
+	/** Where the lamp's light belongs: the centre of its glowing side (world cm). */
+	FVector GetLampCenter() const { return LampCenter; }
+
+	UProceduralMeshComponent* GetCaromMesh() const { return CaromMesh; }
+	UProceduralMeshComponent* GetLampMesh() const { return LampMesh; }
+	UStaticMeshComponent* GetModelMesh() const { return ModelMesh; }
+
+	/** The model's static mesh path: /Game/PoolTool/Tables/<model>/SM_<model>.SM_<model>. */
+	static FString ModelPath(const FString& Model);
+
+private:
+	void ShowMesh(UProceduralMeshComponent* Component, const FPtCaromBuild& Build, const FPtCaromStyle& Style, const FLinearColor& ClothColor, bool bLamp);
+
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> CaromMesh;
+
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> LampMesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> ModelMesh;
+
+	TSharedPtr<FPtCaromBuild> CaromBuild;
+	FName StyleId;
+	FVector LampCenter = FVector::ZeroVector;
+	bool bProcedural = false;
+	bool bStandIn = false;
 };

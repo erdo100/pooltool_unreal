@@ -10,6 +10,14 @@
 // Tables: pool and snooker from pooltool's .glb models (imported by editor Python into
 // /Game/PoolTool/Tables, Scripts/import_*.py), the carom tables built procedurally from
 // FPtTableGeometry::Carom with switchable style presets. Balls: every ball set.
+//
+// SpawnTable also moves the level's floor (tag PtFloor) to Z = -100 * height and its lamp
+// (tag PtLamp, the rect light) over the table's centre, just under the lamp mesh.
+//
+// Demo (WAVE_C.md section 7): -PtDemo=Table builds a table with the balls of the mock's
+// canned state and a camera. Options: -PtDemoTable=<TableName> (default BILLIARD_WIP),
+// -PtDemoStyle=<style id>, -PtDemoCloth=blue|green|grey, -PtDemoView=corner|side|end|top|
+// close|low|lamp. It logs "[Table] demo ready".
 
 #pragma once
 
@@ -66,7 +74,39 @@ public:
 	/** Switch the carom table's style (rail and apron profile, legs, materials, cloth colour). */
 	void SetCaromStyle(FName Style);
 
+	// -- Added by C3 ---------------------------------------------------------------------
+
+	/** The current carom style id (the first preset, tournament, until set). */
+	FName GetCaromStyle() const;
+
+	/** A style's name for menus ("Black ash, fluted legs"); empty for an unknown id. */
+	FString GetCaromStyleDisplayName(FName Style) const;
+
+	/**
+	 * The carom cloth: blue (tournament blue), green or grey; NAME_None returns to the
+	 * style's own cloth. Rebuilds a carom table that is shown.
+	 */
+	void SetCaromCloth(FName Cloth);
+
+	/** The chosen cloth (NAME_None: the style's). */
+	FName GetCaromCloth() const { return CaromCloth; }
+
+	/** The cloth the carom table shows now: the chosen one or the style's. */
+	FName GetEffectiveCaromCloth() const;
+
+	/** The cloths SetCaromCloth takes. */
+	TArray<FName> GetCaromCloths() const;
+
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void Deinitialize() override;
+
 private:
+	/** Rebuild the shown table in the current style and cloth. */
+	void RebuildTable();
+	/** Move the level's floor and lamp to the current table. */
+	void PlaceRoom();
+	APtBallActor* SpawnBall(const FString& BallId, const TOptional<FString>& BallSet, double Radius, int32 Group);
+
 	UPROPERTY()
 	TObjectPtr<APtTableActor> Table;
 
@@ -74,4 +114,7 @@ private:
 	TArray<TObjectPtr<APtBallActor>> Balls;
 
 	TOptional<FPtTableGeometry> Geometry;
+
+	FName CaromStyle;
+	FName CaromCloth;
 };
