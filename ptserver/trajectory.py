@@ -82,6 +82,9 @@ class BallFlag:
     """The ball ends the shot in a pocket."""
     LEFT_TABLE = 2
     """The ball leaves the table during the shot."""
+    ABSENT = 4
+    """The ball is not on the table when the shot starts (pocketed or off the table
+    before it): hidden for the whole shot (wave D, asked for by C2)."""
 
 
 @dataclass(frozen=True)
@@ -151,6 +154,9 @@ def ball_track(
     ball = system.balls[ball_id]
     history = continuize_ball(ball, dt)
     flags = 0
+    start = ball.history[0].s if len(ball.history) else ball.state.s
+    if start in (const.pocketed, const.off_table):
+        flags |= BallFlag.ABSENT
 
     crossing = off_table.crossing_event(system, ball_id)
     if crossing is not None:
@@ -373,18 +379,20 @@ def sample_track(
 
     Positions are linear between neighbouring samples and rotations slerp (shortest
     path). Before the first sample the ball holds the first, after the last it holds the
-    last and, with ``POCKETED`` or ``LEFT_TABLE`` in ``flags``, is hidden.
+    last and, with ``POCKETED`` or ``LEFT_TABLE`` in ``flags``, is hidden. With
+    ``ABSENT`` it is hidden at every time.
 
     Returns:
         ``(position, quaternion (w, x, y, z), visible)``. The reference for the C++
         tests: this and the C++ sampler must agree.
     """
     ts = samples[:, 0].astype(np.float64)
+    present = not flags & BallFlag.ABSENT
     if t <= ts[0]:
         return (
             samples[0, 1:4].astype(np.float64),
             samples[0, 4:8].astype(np.float64),
-            True,
+            present,
         )
     if t >= ts[-1]:
         # At the last time itself the last sample applies, even when an earlier one
@@ -393,7 +401,7 @@ def sample_track(
         return (
             samples[-1, 1:4].astype(np.float64),
             samples[-1, 4:8].astype(np.float64),
-            not hidden,
+            present and not hidden,
         )
     i = int(np.searchsorted(ts, t, side="right")) - 1
     i = min(i, len(ts) - 2)
@@ -405,7 +413,7 @@ def sample_track(
     quat = slerp(
         samples[i, 4:8].astype(np.float64), samples[i + 1, 4:8].astype(np.float64), f
     )
-    return pos, quat, True
+    return pos, quat, present
 
 
 def slerp(

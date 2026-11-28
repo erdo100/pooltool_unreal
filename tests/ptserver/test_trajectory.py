@@ -15,8 +15,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import pooltool.constants as const
 from pooltool.ani import off_table
 from pooltool.evolution.continuous import continuize_ball
+from pooltool.evolution.event_based.simulate import simulate
 from pooltool.game.datatypes import GameType
 from pooltool.system.datatypes import System
 from ptserver.trajectory import (
@@ -169,6 +171,27 @@ def test_pocket_drop_keeps_the_spin_until_landing():
     event = next(e for e in system.events if e.event_type == "ball_pocket")
     i = int(np.argmin(np.abs(samples["1"][:, 0] - event.time)))
     assert abs(float(np.dot(quats[i], quats[-1]))) < 1.0 - 1e-9
+
+
+def test_ball_gone_before_the_shot_is_absent():
+    """Wave D (C2): a ball pocketed in an earlier shot is hidden for the whole next shot"""
+    first = simulated(SPECS["pool_pot"])
+    assert first.balls["1"].state.s == const.pocketed
+    second = first.copy()
+    second.reset_history()
+    second.cue.set_state(V0=1.0, phi=0.0, theta=0.0, a=0.0, b=0.0)
+    simulate(second, inplace=True)
+    tracks, flags = shot_tracks(second)
+    assert flags["1"] & BallFlag.ABSENT
+    assert not flags["cue"] & BallFlag.ABSENT
+    end = float(tracks["cue"][-1, 0])
+    for t in (0.0, 0.5 * end, end + 1.0):
+        assert sample_track(tracks["1"], t, flags["1"])[2] is False
+    assert sample_track(tracks["cue"], 0.0, flags["cue"])[2] is True
+    # Through the frame and back, the flag stays.
+    assert (
+        decode_shot(encode_tracks(tracks, 0.01, flags)).balls["1"].flags == flags["1"]
+    )
 
 
 def test_ball_leaving_the_table_gets_the_off_table_tail():

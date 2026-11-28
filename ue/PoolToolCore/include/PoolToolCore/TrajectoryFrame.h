@@ -5,7 +5,7 @@
 //   header   16 bytes   char[4] "PTTR", uint16 version (1), uint16 ball count N,
 //                       float32 dt (s, nominal), uint32 reserved (0)
 //   balls    N x 40     char[32] id (UTF-8, zero-padded), uint32 sample count,
-//                       uint32 flags (bit 0 POCKETED, bit 1 LEFT_TABLE)
+//                       uint32 flags (bit 0 POCKETED, bit 1 LEFT_TABLE, bit 2 ABSENT)
 //   samples  per ball, in entry order: count x 8 float32
 //                       t (s), x, y, z (m), qw, qx, qy, qz
 //
@@ -42,8 +42,10 @@ struct BallFlag
     static constexpr std::uint32_t Pocketed = 1;
     /** The ball leaves the table during the shot. */
     static constexpr std::uint32_t LeftTable = 2;
+    /** The ball is not on the table when the shot starts: hidden for the whole shot (wave D). */
+    static constexpr std::uint32_t Absent = 4;
     /** Every bit protocol v1 defines; the others must be 0. */
-    static constexpr std::uint32_t Known = Pocketed | LeftTable;
+    static constexpr std::uint32_t Known = Pocketed | LeftTable | Absent;
 };
 
 /** One sample as stored in the frame: pooltool's units and axes. */
@@ -72,7 +74,9 @@ struct BallTrack
     bool IsPocketed() const noexcept { return (Flags & BallFlag::Pocketed) != 0; }
     bool LeavesTable() const noexcept { return (Flags & BallFlag::LeftTable) != 0; }
     /** Hidden after its last sample (CONTRACT.md 4.3): pocketed or off the table. */
-    bool HiddenAfterEnd() const noexcept { return (Flags & BallFlag::Known) != 0; }
+    bool HiddenAfterEnd() const noexcept { return (Flags & (BallFlag::Pocketed | BallFlag::LeftTable)) != 0; }
+    /** Not on the table when the shot starts: hidden at every time (CONTRACT.md 4.3). */
+    bool IsAbsent() const noexcept { return (Flags & BallFlag::Absent) != 0; }
     /** Time of the first sample, 0 for a ball without samples. */
     double StartTime() const noexcept;
     /** Time of the last sample, 0 for a ball without samples. */

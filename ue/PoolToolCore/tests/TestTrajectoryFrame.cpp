@@ -202,8 +202,8 @@ PT_TEST(RejectsBadIds)
 PT_TEST(RejectsUnknownFlagsAndEmptyBalls)
 {
     Trajectory Flagged = TwoBalls();
-    Flagged.Balls[1].Flags = 4;
-    PT_EXPECT_CONTAINS(ParseError(Encode(Flagged)), "ball '1' has unknown flags 4");
+    Flagged.Balls[1].Flags = 8; // bit 2 (4) is ABSENT since wave D; bit 3 is unknown
+    PT_EXPECT_CONTAINS(ParseError(Encode(Flagged)), "ball '1' has unknown flags 8");
 
     Trajectory Empty = TwoBalls();
     Empty.Balls[1].Samples.clear();

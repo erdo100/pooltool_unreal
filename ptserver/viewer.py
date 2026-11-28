@@ -243,7 +243,13 @@ def _still_frame(system: System, dt: float) -> bytes:
         sample[1:4] = ball.state.rvw[0]
         sample[4] = 1.0  # the identity rotation
         tracks[ball_id] = np.vstack([sample, sample])
-        flags[ball_id] = BallFlag.POCKETED if ball.state.s == const.pocketed else 0
+        # A ball already pocketed or off the table stays hidden (BallFlag.ABSENT).
+        if ball.state.s == const.pocketed:
+            flags[ball_id] = BallFlag.POCKETED | BallFlag.ABSENT
+        elif ball.state.s == const.off_table:
+            flags[ball_id] = BallFlag.ABSENT
+        else:
+            flags[ball_id] = 0
     return encode_tracks(tracks, dt, flags)
 
 

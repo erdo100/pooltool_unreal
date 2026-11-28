@@ -91,6 +91,22 @@ PT_TEST(PocketedAndOffTableBallsVanishAfterTheirLastSample)
     PT_EXPECT(SampleBall(Plain, 5.0).Visible);
 }
 
+PT_TEST(AbsentBallsAreHiddenForTheWholeShot)
+{
+    // Wave D (C2's request): a ball already pocketed or off the table when the shot
+    // starts is hidden at every time, alone or with the other flags.
+    for (const std::uint32_t Flags : {BallFlag::Absent, BallFlag::Absent | BallFlag::Pocketed, BallFlag::Absent | BallFlag::LeftTable})
+    {
+        const BallTrack Ball = Track({At(0.0f, 1.0f), At(2.0f, 2.0f)}, Flags);
+        PT_EXPECT(Ball.IsAbsent());
+        for (const double Time : {-1.0, 0.0, 1.0, 2.0, 5.0})
+        {
+            PT_EXPECT(!SampleBall(Ball, Time).Visible);
+            PT_EXPECT(!SampleBallUnreal(Ball, Time).Visible);
+        }
+    }
+}
+
 PT_TEST(PositionIsLinearBetweenSamples)
 {
     const BallTrack Ball = Track({At(0.0f, 0.0f, 1.0f), At(0.25f, 1.0f, 1.0f), At(1.0f, 4.0f, -2.0f)});

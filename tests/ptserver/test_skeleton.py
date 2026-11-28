@@ -296,6 +296,31 @@ def test_unreal_command_line():
     ]
 
 
+def test_unreal_command_line_export_is_offscreen():
+    command = unreal_command(
+        "ws://127.0.0.1:5000",
+        P.Mode.EXPORT,
+        executable="PoolToolUE.exe",
+        project="",
+        extra_args=["-nosplash", "-ResX=640"],
+    )
+    assert command == [
+        "PoolToolUE.exe",
+        "-PtServer=ws://127.0.0.1:5000",
+        "-PtMode=export",
+        "-nosplash",
+        "-ResX=640",
+        "-RenderOffscreen",
+        "-unattended",
+        "-NoSound",
+    ]
+    # A Python stand-in for Unreal gets only what it was given.
+    script = unreal_command(
+        "ws://127.0.0.1:5000", P.Mode.EXPORT, executable="fake.py", project=""
+    )
+    assert script[-2:] == ["-PtServer=ws://127.0.0.1:5000", "-PtMode=export"]
+
+
 def test_messages_are_compact_json():
     text = P.encode(P.make(P.MsgType.STATE, balls={}))
     assert json.loads(text) == {"type": "state", "balls": {}}

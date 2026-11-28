@@ -3,7 +3,8 @@
 // Between neighbouring samples the position is interpolated linearly and the rotation
 // by slerp along the shorter arc. Before its first sample a ball holds the first,
 // after its last it holds the last; a ball flagged POCKETED or LEFT_TABLE is hidden
-// after its last sample (at exactly that time it is still shown). Balls may have
+// after its last sample (at exactly that time it is still shown), and a ball flagged
+// ABSENT (not on the table when the shot starts) is hidden at every time. Balls may have
 // different sample counts and unevenly spaced samples; equal neighbouring times are
 // allowed, and the later of the two wins.
 

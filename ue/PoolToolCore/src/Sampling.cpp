@@ -42,6 +42,12 @@ PtPose SampleBall(const BallTrack& Track, double Time) noexcept
     }
     const Sample& First = Samples.front();
     const Sample& Last = Samples.back();
+    if (Track.IsAbsent())
+    {
+        PtPose Pose = PoseAt(First);
+        Pose.Visible = false; // gone before the shot started
+        return Pose;
+    }
     if (!(Time > double(First.T)))
     {
         return PoseAt(First);

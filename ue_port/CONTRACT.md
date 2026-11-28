@@ -74,7 +74,8 @@ Python code follows pooltool's checks: `ruff format`, `ruff check`, `pyright`
     Python executable from `-PtPython=<path>` or Unreal's packaging config, C1/C10),
     reads stdout until the `PTSERVER_PORT=` line (give up after 30 s), and connects. If
     `-PtServer` is given, Unreal connects there instead and starts nothing (a server
-    started by hand, for development).
+    started by hand, for development); after a lost connection it connects to the same
+    URL again and sends `hello` with the running game's `session` (C1).
   - **Viewer and export mode:** the Python script starts the server in-process
     (`serve_in_background`) and launches Unreal (`launch_unreal`), which gets
     `-PtServer` and `-PtMode`. Unreal stays connected between requests and **quits when
@@ -82,6 +83,10 @@ Python code follows pooltool's checks: `ruff format`, `ruff check`, `pyright`
 - WebSocket settings, both sides: no compression (`permessage-deflate` off); messages
   up to **256 MiB** (`protocol.MAX_MESSAGE_BYTES`); no keep-alive pings are needed (a
   peer that dies closes the TCP connection on localhost).
+- **Each message is one WebSocket frame** (no continuation frames): Unreal's engine
+  WebSocket hands its client raw frames without marking where a fragmented message
+  ends, so Unreal reads one frame as one message (C1). ptserver never fragments; a
+  server that would must not.
 - Before numpy is imported, `python -m ptserver` sets `OPENBLAS_NUM_THREADS`,
   `MKL_NUM_THREADS`, `OMP_NUM_THREADS` and `NUMEXPR_NUM_THREADS` to 1 unless set.
 - The server imports pooltool before it listens (the port line comes about 1.1 s after
@@ -423,7 +428,12 @@ A sample is 8 float32: **`t, x, y, z, qw, qx, qy, qz`** (the plan said 7; a
 quaternion needs 4). The frame ends exactly after the last sample.
 
 Flags: bit 0 (`1`) `POCKETED`, the ball ends the shot in a pocket; bit 1 (`2`)
-`LEFT_TABLE`, the ball leaves the table. Other bits are 0.
+`LEFT_TABLE`, the ball leaves the table; bit 2 (`4`) `ABSENT`, the ball is not on the
+table when the shot starts (its motion state at the start is pocketed or off table: gone
+in an earlier shot), possibly together with `POCKETED` or `LEFT_TABLE`. Other bits are 0.
+(`ABSENT` was added in wave D at C2's request: before it, a ball pocketed earlier showed
+in its pocket during every later shot, and one that left the table earlier showed where
+it had come to rest.)
 
 ### 4.2 Content
 
@@ -453,7 +463,8 @@ Flags: bit 0 (`1`) `POCKETED`, the ball ends the shot in a pocket; bit 1 (`2`)
 
 Between neighbouring samples: positions linear, rotations slerp (shortest path).
 Before a ball's first sample it holds the first, after its last it holds the last;
-a ball with `POCKETED` or `LEFT_TABLE` is hidden after its last sample. Playback ends
+a ball with `POCKETED` or `LEFT_TABLE` is hidden after its last sample, and a ball with
+`ABSENT` is hidden at every time. Playback ends
 at the largest `t` of any ball (`t_end`), which may be later than `duration`. When two
 neighbouring samples have the same `t`, the later one applies from that time on.
 `ptserver.trajectory.sample_track` and `ue/PoolToolCore` (`Sampling.h`) implement
