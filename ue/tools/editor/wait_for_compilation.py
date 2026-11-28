@@ -18,11 +18,26 @@ import time
 import unreal
 
 args = sys.argv[1:]
-MAX_SECONDS = 60.0 * float(args[args.index("--max-minutes") + 1]) if "--max-minutes" in args else 45 * 60.0
-QUIET_SECONDS = float(args[args.index("--quiet-seconds") + 1]) if "--quiet-seconds" in args else 20.0
+MAX_SECONDS = (
+    60.0 * float(args[args.index("--max-minutes") + 1])
+    if "--max-minutes" in args
+    else 45 * 60.0
+)
+QUIET_SECONDS = (
+    float(args[args.index("--quiet-seconds") + 1])
+    if "--quiet-seconds" in args
+    else 20.0
+)
 
 library = unreal.PtEditorLibrary
-state = {"start": time.time(), "last_report": 0.0, "quiet_since": None, "frames": 0, "peak": 0, "handle": None}
+state = {
+    "start": time.time(),
+    "last_report": 0.0,
+    "quiet_since": None,
+    "frames": 0,
+    "peak": 0,
+    "handle": None,
+}
 
 
 def finish(word: str) -> None:
@@ -34,7 +49,8 @@ def finish(word: str) -> None:
         f"peak {state['peak']} shader jobs queued, {shaders} shader jobs and {assets} assets left"
     )
     unreal.unregister_slate_post_tick_callback(state["handle"])
-    unreal.SystemLibrary.quit_editor()
+    # -ExecutePythonScript ends the editor once the script is no longer kept alive.
+    unreal.EditorPythonScripting.set_keep_python_script_alive(False)
 
 
 def tick(delta_seconds: float) -> None:
@@ -45,7 +61,9 @@ def tick(delta_seconds: float) -> None:
     state["peak"] = max(state["peak"], shaders)
     if now - state["last_report"] >= 10.0:
         state["last_report"] = now
-        unreal.log(f"PTPREFILL progress {now - state['start']:.0f} s: {shaders} shader jobs, {assets} assets compiling")
+        unreal.log(
+            f"PTPREFILL progress {now - state['start']:.0f} s: {shaders} shader jobs, {assets} assets compiling"
+        )
     busy = shaders > 0 or assets > 0 or state["frames"] < 60
     if busy:
         state["quiet_since"] = None
@@ -57,5 +75,9 @@ def tick(delta_seconds: float) -> None:
         finish("stopped")
 
 
+# Without this, -ExecutePythonScript ends the editor as soon as this file has run.
+unreal.EditorPythonScripting.set_keep_python_script_alive(True)
 state["handle"] = unreal.register_slate_post_tick_callback(tick)
-unreal.log(f"PTPREFILL started (limit {MAX_SECONDS / 60:.0f} min, quiet {QUIET_SECONDS:.0f} s)")
+unreal.log(
+    f"PTPREFILL started (limit {MAX_SECONDS / 60:.0f} min, quiet {QUIET_SECONDS:.0f} s)"
+)

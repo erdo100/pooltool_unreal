@@ -6,7 +6,8 @@
 #   try { ... } finally { Exit-PtLock -SlotDir $slot }
 # Windows PowerShell 5.1 compatible.
 
-$PtLockPools = @{ 'ue-build' = 3; 'gpu' = 1 }
+# ubt-start: held only for the first seconds of an UnrealBuildTool start (build.ps1).
+$PtLockPools = @{ 'ue-build' = 3; 'gpu' = 1; 'ubt-start' = 1 }
 if ($null -eq $script:PtLockTokens) { $script:PtLockTokens = @{} }
 
 function Get-PtLockRoot {

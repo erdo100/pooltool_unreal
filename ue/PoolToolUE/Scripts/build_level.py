@@ -36,7 +36,12 @@ TABLE_CENTRE = unreal.Vector(142.0, 71.0, 0.0)
 FOLDER = "PoolTool"
 
 
-def spawn(actor_class, label: str, location: unreal.Vector, rotation: unreal.Rotator | None = None):
+def spawn(
+    actor_class,
+    label: str,
+    location: unreal.Vector,
+    rotation: unreal.Rotator | None = None,
+):
     # spawn_actor_from_object (asset -> actor) needs the editor's actor factories, which a
     # commandlet lacks; spawning by class works in both modes.
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -52,18 +57,23 @@ def spawn(actor_class, label: str, location: unreal.Vector, rotation: unreal.Rot
 
 def build() -> int:
     assets = unreal.EditorAssetLibrary
-    if assets.does_asset_exist(LEVEL):
-        if not assets.delete_asset(LEVEL):
-            raise RuntimeError(f"cannot delete the old {LEVEL}")
+    if assets.does_asset_exist(LEVEL) and not assets.delete_asset(LEVEL):
+        raise RuntimeError(f"cannot delete the old {LEVEL}")
     world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
     if world is None:
         raise RuntimeError("new_blank_map failed")
 
     spawn(unreal.TargetPoint, "PtTableAnchor", unreal.Vector(0.0, 0.0, 0.0))
 
-    floor = spawn(unreal.StaticMeshActor, "PtFloor", unreal.Vector(TABLE_CENTRE.x, TABLE_CENTRE.y, -TABLE_HEIGHT_CM))
+    floor = spawn(
+        unreal.StaticMeshActor,
+        "PtFloor",
+        unreal.Vector(TABLE_CENTRE.x, TABLE_CENTRE.y, -TABLE_HEIGHT_CM),
+    )
     floor_mesh = floor.get_editor_property("static_mesh_component")
-    floor_mesh.set_mobility(unreal.ComponentMobility.MOVABLE)  # C3 moves it to the table's height
+    floor_mesh.set_mobility(
+        unreal.ComponentMobility.MOVABLE
+    )  # C3 moves it to the table's height
     plane = unreal.load_asset("/Engine/BasicShapes/Plane.Plane")
     if plane is None or not floor_mesh.set_static_mesh(plane):
         raise RuntimeError("cannot give PtFloor the mesh /Engine/BasicShapes/Plane")
@@ -81,19 +91,30 @@ def build() -> int:
     lamp_light.set_editor_property("intensity", 40.0)
     lamp_light.set_editor_property("attenuation_radius", 1000.0)
 
-    fill = spawn(unreal.DirectionalLight, "PtFill", unreal.Vector(0.0, 0.0, 400.0), unreal.Rotator(0.0, -55.0, 30.0))
-    fill.get_component_by_class(unreal.DirectionalLightComponent).set_editor_property("intensity", 1.5)
+    fill = spawn(
+        unreal.DirectionalLight,
+        "PtFill",
+        unreal.Vector(0.0, 0.0, 400.0),
+        unreal.Rotator(0.0, -55.0, 30.0),
+    )
+    fill.get_component_by_class(unreal.DirectionalLightComponent).set_editor_property(
+        "intensity", 1.5
+    )
 
     sky = spawn(unreal.SkyLight, "PtSkyLight", unreal.Vector(0.0, 0.0, 300.0))
     sky_light = sky.get_component_by_class(unreal.SkyLightComponent)
     sky_light.set_editor_property("intensity", 0.6)
     sky_light.set_editor_property("lower_hemisphere_is_black", False)
 
-    exposure = spawn(unreal.PostProcessVolume, "PtExposure", unreal.Vector(0.0, 0.0, 0.0))
+    exposure = spawn(
+        unreal.PostProcessVolume, "PtExposure", unreal.Vector(0.0, 0.0, 0.0)
+    )
     exposure.set_editor_property("unbound", True)
     settings = exposure.get_editor_property("settings")
     settings.set_editor_property("override_auto_exposure_method", True)
-    settings.set_editor_property("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL)
+    settings.set_editor_property(
+        "auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL
+    )
     settings.set_editor_property("override_auto_exposure_bias", True)
     settings.set_editor_property("auto_exposure_bias", 10.0)
     exposure.set_editor_property("settings", settings)
@@ -104,7 +125,9 @@ def build() -> int:
 
     if not unreal.EditorLoadingAndSavingUtils.save_map(world, LEVEL):
         raise RuntimeError(f"saving {LEVEL} failed")
-    count = len(unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors())
+    count = len(
+        unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+    )
     unreal.log(f"build_level: saved {LEVEL} with {count} actors")
     return 0
 

@@ -1,0 +1,308 @@
+# Wave C: layout, interfaces and file ownership
+
+B1 built the Unreal skeleton so that the fourteen packages of wave C can each work in
+their own git worktree at the same time without editing each other's files. This file
+says where everything is, which headers are frozen, how a package plugs in, which files
+each package owns, and the rules for building, testing and locking. The protocol stays in
+`ue_port/CONTRACT.md`; the plan in `plan/unreal_port_plan.html`; B1's report with the
+measurements in `plan/wave-b/B1.md`.
+
+Read first: this file, `ue_port/CONTRACT.md` sections 2 to 4, your package's section
+below, and the frozen headers you call (`ue/PoolToolUE/Source/PoolToolUE/Public/...`).
+
+---
+
+## 1. Commands (PowerShell, from the worktree root)
+
+| Command | What |
+|---|---|
+| `ue\tools\build.ps1` | Build the editor target (`-Target Game` for `PoolToolUE.exe`, `-Clean` to rebuild). Takes a `ue-build` slot. Clean build of a fresh worktree about 100 s, an edited .cpp about 5 s, nothing to do about 2 s. |
+| `ue\tools\run_tests.ps1 [-Filter PoolToolUE.<Area>] [-NoBuild]` | Builds, then runs the automation tests headless (`-nullrhi`, no window, no GPU, no Python); prints failures; exit 0 pass, 1 fail, 2 crash/no tests, 3 lock or build failed. About 15 s for the tests (35 s on the first run in a fresh worktree: the asset registry is scanned once). |
+| `ue\tools\run_tests.ps1 -Gpu [-Filter PoolToolGpu.<Area>]` | The rendering tests (`PoolToolGpu.*`): editor with `-RenderOffscreen`, also takes the `gpu` lock. |
+| `ue\tools\editor_python.ps1 -Script <file.py> [-Mode Editor] [-Gpu] [-Map /Game/...]` | Run an editor-Python script headless (commandlet by default). `-Mode Editor` runs a ticking editor, which quits when the script returns unless the script calls `unreal.EditorPythonScripting.set_keep_python_script_alive(True)` and later `False` (example: `ue\tools\editor\wait_for_compilation.py`). |
+| `ue\tools\rebuild_assets.ps1 [-Clean] [-Only <script>]` | Rebuild every generated asset: `Scripts\import_*.py`, then `Scripts\build_*.py`. Run it once in a fresh worktree before anything needs `Content/` (the level, tables, balls), and after every merge. |
+| `ue\tools\prefill_ddc.ps1` | Fill the shared shader cache with an offscreen editor on the default level (`gpu`). Done once by B1; rerun after new materials if you like. |
+| `ue\tools\lock.ps1 status` / `clean` / `run -Pool gpu -- <cmd>` / `acquire` / `release` | The locks (section 3). |
+| `python ue\tools\make_protocol_samples.py` | Rewrites `ue\fixtures\protocol\` from a live ptserver (venv Python, `PYTHONPATH` = repo root). |
+
+The engine is found through the registry (UE 5.8), else `C:\Program Files\Epic Games\UE_5.8`;
+`POOLTOOL_UE_ENGINE` overrides. Logs: `ue\PoolToolUE\Saved\Logs\tools\`, test reports
+`ue\PoolToolUE\Saved\Automation\<time>-<pid>\` (both ignored by git).
+
+**Never call `Build.bat`, `RunUBT.bat` or the editor directly for builds and tests.**
+`Build.bat` holds one lock file in `%TMP%` for the whole build, which serializes every
+build on the machine; `build.ps1` starts UnrealBuildTool itself with the right flags
+(`-NoMutex -NoUBA -UBADisableRemote`, a staggered start, fixed per-worktree paths).
+
+## 2. Worktrees
+
+- One worktree and one branch per package, from `unreal`; only the integrator merges.
+- A fresh worktree has no `Binaries/`, `Intermediate/`, `Saved/` or `Content/`: run
+  `ue\tools\build.ps1` (about 100 s), and `ue\tools\rebuild_assets.ps1` before you need
+  the level or other assets (tests must not need them, section 6).
+- Never open the editor UI in a worktree while a build of the same worktree runs (Live
+  Coding blocks the build). The tools pass `-NoLiveCoding`.
+- `plan/references/` (the carom table style photos) is not in git; C3 reads it from the main
+  checkout, `D:\Programming\Claude\pooltool_unreal\plan\references\`.
+- A worktree with a `.venv` junction: remove the junction with `rmdir` before removing the
+  worktree (the plan's rule).
+
+## 3. Locks (`ue\tools\lock.ps1`, functions in `lock_lib.ps1`)
+
+| Pool | Slots | Who takes it |
+|---|---|---|
+| `ue-build` | 3 | `build.ps1`, `run_tests.ps1`, `editor_python.ps1`, `rebuild_assets.ps1` (per script), `prefill_ddc.ps1`: anything that compiles or runs an editor or game |
+| `gpu` | 1 | anything that renders: `run_tests.ps1 -Gpu`, `editor_python.ps1 -Gpu`, a game or editor with a window or `-RenderOffscreen`, frame export, screenshots, the prefill |
+| `ubt-start` | 1 | internal: the first 3 s of each UnrealBuildTool start (`build.ps1`) |
+
+- Locks live in `%LOCALAPPDATA%\pooltool_unreal\locks\<pool>\slot<k>` and are shared by all
+  worktrees. A slot is taken by an atomic directory rename; a slot whose holder process is
+  gone is reclaimed automatically.
+- **Always `ue-build` before `gpu`** (every tool does), so two tools never deadlock.
+- The tools take their locks themselves. To hold a lock across several tool calls (e.g.
+  start the game with a window, take screenshots, stop it):
+  `$slot = ue\tools\lock.ps1 acquire -Pool gpu -HolderPid <pid of the game>` (or
+  `-LeaseSeconds 1800`), then `ue\tools\lock.ps1 release -Slot $slot`. Inside a tool call,
+  `ue\tools\lock.ps1 run -Pool gpu -- <command>` holds it for one command.
+- Scripts dot-source `lock_lib.ps1`, never `lock.ps1` (its parameters would overwrite the
+  caller's variables).
+
+## 4. Project layout and world frame
+
+```
+ue/PoolToolUE/
+  PoolToolUE.uproject          plugins: EnhancedInput, ProceduralMeshComponent, GeometryScripting,
+                               Interchange (glTF), PythonScriptPlugin, EditorScriptingUtilities
+  Config/DefaultEngine.ini     maps, game mode, user settings class, renderer, shared DDC
+  Config/DefaultGame.ini       project settings; packaging section is C10's
+  Config/DefaultInput.ini      C8's
+  Scripts/                     editor Python that makes every asset (section 5)
+  Source/PoolToolUE.Target.cs, PoolToolUEEditor.Target.cs
+  Source/PoolToolUE/           runtime module (every package)
+    PoolToolUE.Build.cs        all wave C dependencies already listed
+    Public/<Area>/, Private/<Area>/, Private/<Area>/Tests/
+  Source/PoolToolUEEditor/     editor module (asset helpers, commandlets): Private/<Area>/
+ue/PoolToolCore/               engine-independent C++ (A4), compiled into PoolToolUE from there
+ue/fixtures/                   golden shots (A3) and protocol/ (messages, mock data)
+ue/tools/                      the tools of section 1
+```
+
+**World frame (all packages):** pooltool's origin is the world origin, so
+`PtUnits::ToUnrealLocation(p)` is a world location. The cloth is at Z = 0; pooltool's x
+runs along Unreal's Y, y along X (CONTRACT.md 4.4). The floor is at Z = -100 * height
+(-70.8 cm for every pooltool table). The level holds `PtTableAnchor` at the origin,
+`PtFloor`, `PtLamp`, `PtFill`, `PtSkyLight`, `PtExposure` and `PtDefaultCamera` (all with
+a tag of the same name, `Scripts/build_level.py`).
+
+**Modes:** `-PtMode=game|viewer|export` (`PtLaunch::GetMode()`). Game mode is wired by C9,
+viewer mode by C13, export mode by C14. `-PtMock` replaces the server by `FPtMockLink`.
+
+## 5. Assets
+
+- Every `.uasset`/`.umap` is made by an editor-Python script in `ue/PoolToolUE/Scripts/`.
+  `Content/` is not in git (`.gitignore`); `rebuild_assets.ps1` rebuilds it after every
+  merge, in a fresh worktree and before packaging. **Nobody edits an asset by hand**, and
+  nobody commits one.
+- A script is named `import_<area>_<what>.py` (models, textures, materials) or
+  `build_<area>_<what>.py` (things that use imported assets); `rebuild_assets.ps1` runs all
+  `import_*` then all `build_*`, each in its own headless editor, in name order. A script
+  that needs a ticking editor writes `# pt-mode: editor` in its first ten lines, one that
+  renders `# pt-gpu`. Each script must run again on top of its own output (replace, do not
+  duplicate).
+- Commandlet mode has no actor factories: spawn actors by class
+  (`EditorActorSubsystem.spawn_actor_from_class`) and set meshes on their components
+  (see `build_level.py`).
+- Content folders: `/Game/PoolTool/Maps` (integrator), `/Game/PoolTool/Tables`,
+  `/Game/PoolTool/Balls`, `/Game/PoolTool/Materials` (C3), `/Game/PoolTool/Cue` (C4),
+  `/Game/PoolTool/HUD` (C6), `/Game/PoolTool/Menu` (C7). Others ask the integrator.
+- C++ loads assets by path (soft references) and must work, degraded and with a warning,
+  when they are missing: tests run in worktrees without `Content/`.
+
+## 6. Tests
+
+- Automation tests in `Private/<Area>/Tests/`, named `PoolToolUE.<Area>.<Test>`, flags
+  `PtTestFlags` from `Private/Core/Tests/PtTestUtils.h`. They run headless with `-nullrhi`:
+  no GPU, no window, no Python server, no `Content/`.
+- Use `FPtMockLink` instead of the server, `FPtTestWorld` for a game world with all world
+  subsystems (`World->GetSubsystem<...>()`, `TestWorld.Tick(dt)` ticks tickable ones), the
+  golden shots through `FPtMockLink::LoadFixtureShot("pool_pot", Shot, Error)`, and
+  `PtTest::FixtureDir()`, `PtTest::ReadProtocolSamples`, `PtTest::CompareJson`.
+- Tests that need rendering are named `PoolToolGpu.<Area>.<Test>` (so the headless run
+  never picks them up) and run with `run_tests.ps1 -Gpu`.
+- A package is done when `ue\tools\run_tests.ps1` passes in its worktree (all tests, not
+  only its own), its report `plan/wave-c/<ID>.md` is written, and it has committed on its
+  branch.
+
+## 7. How a package plugs in
+
+There is no registration: every package's service is a `UWorldSubsystem` (or
+`UGameInstanceSubsystem` for the link), which Unreal creates for every world. Callers
+reach it with `GetWorld()->GetSubsystem<UPtXxxSubsystem>()`. The stubs exist now, compile,
+and do something trivial (store a value, log), so every package can call every other
+package's API from day one.
+
+**Frozen means:** the public members B1 declared in a package's headers (the API other
+packages call) keep their names, parameters and meaning. The owner implements them, may
+add members, private helpers, more classes and files in its folders. A change to a frozen
+member, or to a shared file (section 8), goes into the report under `needs_from_others`
+for the integrator.
+
+Rules every subsystem follows:
+
+- World subsystems exist in editor worlds too. Do nothing heavy and spawn nothing in
+  `Initialize`; act on calls, or in `OnWorldBeginPlay`. A subsystem that must not exist in
+  the editor overrides `DoesSupportWorldType` (Game and PIE; `FPtTestWorld` is Game).
+- Delegates are native multicast delegates (no Blueprints). Bind with `AddUObject` and
+  unbind in `Deinitialize`.
+- Everything runs on the game thread; link callbacks arrive on the game thread, never
+  inside the call that caused them (CONTRACT section, `PtLink.h`).
+- Protocol structs keep pooltool units; convert with `PtUnits` where values meet the scene.
+- Log to `LogPoolTool` with an `[Area]` prefix.
+
+**Wiring:** game mode is wired by C9 (it binds C7's, C8's, C11's, C12's and the link's
+events and calls C2 to C6); viewer mode by C13; export mode by C14. The other packages
+expose APIs and do not bind to each other, with three exceptions: C8 calls C5 (camera
+input) and C4 (`GetMinimumElevation`); C11 and C12 bind C8's pointer and confirm events
+while they are active.
+
+## 8. Shared files (owner: the integrator)
+
+Wave C packages do not edit these; they ask in their report (`needs_from_others`):
+
+- `ue/PoolToolUE/PoolToolUE.uproject`, `Source/*.Target.cs`, `Source/PoolToolUE/PoolToolUE.Build.cs`,
+  `Source/PoolToolUEEditor/PoolToolUEEditor.Build.cs`, `PoolToolUEEditorModule.cpp`, `PtEditorLibrary.*`
+- `Config/DefaultEngine.ini`; `Config/DefaultGame.ini` except C10's packaging section
+- `Source/PoolToolUE/Public/Core/**`, `Private/Core/**` (with `Tests/PtTestUtils.*`),
+  `Public/Mock/**`, `Private/Mock/**`, `Private/PoolToolUEModule.cpp`
+- `ue/tools/**` (except files C10 adds, below), `ue/fixtures/**`, `ue/PoolToolCore/**`
+- `ue/PoolToolUE/Scripts/build_level.py`
+- `ue_port/CONTRACT.md`, `ue_port/WAVE_C.md`, `ptserver/**`, `pooltool/**`, `tests/**`
+
+**Frozen core headers** (`Public/Core/`): `PtProtocol.h` (every message and common type,
+with all optional fields of CONTRACT.md), `PtUnits.h`, `PtTrajectory.h`, `PtImageFrame.h`,
+`PtLink.h` (`IPtLink`, `FPtShotData`, `TPtReply`, `FPtLinkOptions`, `PtLinkError`),
+`PtLaunch.h` (command line, repository and fixture paths), `PtTypes.h` (`FPtStroke`,
+`EPtGamePhase`, `EPtInputMode`, `EPtCameraMode`, `FPtHudElements`, `FPtGameplaySettings`,
+`FPtGraphicsSettings`), `PtLog.h`. `Public/Mock/PtMockLink.h`.
+
+## 9. The packages
+
+Each package owns `Source/PoolToolUE/Public/<Area>/**` and `Private/<Area>/**` (with its tests in
+`Private/<Area>/Tests/`), optionally `Source/PoolToolUEEditor/Private/<Area>/**`, its
+`Scripts/import_<area>_*.py` / `build_<area>_*.py`, and its report `plan/wave-c/<ID>.md`.
+"Frozen API" lists what B1 declared and others call. GPU: whether the package needs the
+`gpu` lock for its own checks (its unit tests never do).
+
+| ID | Area folders | Frozen API (header) | Calls | GPU |
+|---|---|---|---|---|
+| C1 link | `Link/` | `UPtLinkSubsystem` (`Get`, `GetLink`, `GetLinkRef`, `SetLink`, `IsMock`), `PtCreateWebSocketLink()` | C10 `PtRuntimePaths` | no |
+| C2 player | `Playback/` | `UPtPlaybackSubsystem` (`Play`, `PlayMany`, `Stop`, `SetPaused`, `IsPaused`, `IsPlaying`, `HasShot`, `SetSpeed`, `GetSpeed`, `Seek`, `Rewind`, `GetTime`, `GetEndTime`, `SetAutoAdvance`, `OnFinished`), `FPtPlaybackItem` | C3 `FindBall` | no |
+| C3 tables, balls | `Table/` (+ editor `Private/Table/`) | `UPtTableSubsystem` (`SpawnTable`, `GetTable`, `GetGeometry`, `ClearTable`, `SyncBalls`, `SpawnShotBalls`, `FindBall`, `GetBalls`, `ClearBalls`, `GetCaromStyles`, `SetCaromStyle`); `APtTableActor` (`TableName`, `Geometry`, `GetPlayingSurface`, `GetPocketLocations`); `APtBallActor` (`SetBall`, `GetBallId`, `Group`, `GetRadiusCm`, `SetOnTable`) | none | screenshots only |
+| C4 cue | `Cue/` | `UPtCueSubsystem` (`GetCue`, `SetStroke`, `SetCueVisible`, `PlayStrike`, `SetCueCollisionEnabled`, `IsCueCollisionEnabled`, `GetMinimumElevation`); class `APtCueActor` | C3 | screenshots only |
+| C5 cameras | `Camera/` | `UPtCameraSubsystem` (`SetMode`, `GetMode`, `ApplyCamera`, `ApplyDefaultView`, `SetFocus`, `SetAimYaw`, `Orbit`, `Zoom`, `Pan`, `MoveFree`, `SaveSlot`, `LoadSlot`, `GetCameraActor`, `GetViewTransform`, `GetFieldOfView`) | C3 | screenshots only |
+| C6 HUD | `HUD/` | `UPtHudSubsystem` (`SetHudVisible`, `IsHudVisible`, `SetElements`, `SetStroke`, `SetState`, `AddLogLines`, `SetHelpVisible`, `SetBallInHandHint`, `SetMessage`) | none | screenshots only |
+| C7 menus, settings | `Menu/`, `Settings/` | `UPtMenuSubsystem` (`ShowMainMenu`, `ShowGameSetup`, `ShowSettings`, `ShowPauseMenu`, `CloseMenus`, `IsMenuOpen`, `OnStartGame`, `OnResume`, `OnQuitToMenu`, `OnQuitGame`); `UPtUserSettings` (`Get`, `Gameplay`, `Graphics`, `Hud`, `MakeNewGame`, `ApplyPoolToolSettings`) | C1 welcome | screenshots only |
+| C8 input | `Input/` + `Config/DefaultInput.ini` | `UPtInputSubsystem` (`SetInputMode`, `GetInputMode`, `GetStroke`, `SetStroke`, `GetPointerOnCloth`, `OnStrokeChanged`, `OnShootRequested`, `OnPointerMoved`, `OnConfirm`, `OnCancel`, `OnNextShot`, `OnPreviousShot`, `OnTogglePause`, `OnRewind`, `OnFaster`, `OnSlower`, `OnToggleHelp`); class `APtPlayerController` | C4, C5 | no |
+| C9 game flow | `Game/` | `UPtGameFlowSubsystem` (`GetPhase`, `GetState`, `StartGame`, `Shoot`, `FinishPhase`, `SetPaused`, `IsPaused`, `QuitToMenu`, `OnPhaseChanged`, `OnStateChanged`, `OnShotPlayed`); class `APtGameMode` | everyone | no |
+| C10 packaging | `Packaging/`, `ue/packaging/**`, `ue/tools/package.ps1`, `[/Script/UnrealEd.ProjectPackagingSettings]` in `DefaultGame.ini` | `PtRuntimePaths` (`IsPackaged`, `PythonExecutable`, `ServerWorkingDirectory`, `ServerEnvironment`, `NumbaCacheDir`, `SessionDir`, `ServerLogFile`) | none | to run the packaged game |
+| C11 ball in hand | `BallInHand/` | `UPtBallInHandSubsystem` (`Begin`, `End`, `IsActive`, `MoveTo`, `Confirm`, `OnPlaced`, `OnFinished`) | C1, C3, C8 | no |
+| C12 call shot | `CallShot/` | `UPtCallShotSubsystem` (`BeginCallShot`, `BeginPickBall`, `End`, `IsActive`, `HoverAt`, `Confirm`, `OnCalled`, `OnPicked`) | C1, C3, C8 | no |
+| C13 viewer | `Viewer/` | `UPtViewerSubsystem` (`ShowShots`, `Close`, `IsOpen`, `GetCurrentShot`, `GetNumShots`, `NextShot`, `PreviousShot`, `SetParallel`, `IsParallel`) | C1, C2, C3, C5, C6, C8 | screenshots only |
+| C14 export | `Export/` | `UPtExportSubsystem` (`RenderFrames`, `IsBusy`) | C1, C2, C3, C5, `PtImageFrame` | **yes** (its render tests, `PoolToolGpu.Export.*`) |
+
+### Notes per package
+
+**C1 link.** Replace the stubs in `Link/`: `PtCreateWebSocketLink()` returns the real
+`IPtLink`. WebSockets module (already a dependency), no compression, messages up to
+`PtProtocol::MaxMessageBytes`; binary frames after `binary_follows`. Game mode: start
+`python -m ptserver --once --log-file <PtRuntimePaths::ServerLogFile> --numba-cache-dir
+<PtRuntimePaths::NumbaCacheDir> --session-dir <...>` with `PtRuntimePaths` (venv in a
+checkout), read only the `PTSERVER_PORT=` line (30 s), connect, `hello`; on a lost
+connection restart and resume with `hello.session` (CONTRACT 3.3, Sessions). Viewer and
+export: connect to `-PtServer`, fire `OnShowRequest` / `OnRenderFramesRequest`, answer
+with `AnswerShow` / `AnswerRenderFrames` / `AnswerError`; quit Unreal when the connection
+closes. `UPtLinkSubsystem` chooses the mock only for `-PtMock`. Test against
+`python -m ptserver` (venv) in your own tests if you like (mark them so they skip when
+Python is missing); the mock covers the rest.
+
+**C2 player.** Implement playback exactly as CONTRACT 4.3 through `FPtTrajectory::Sample`
+(already tested against the golden fixtures in `PoolToolUE.Core.Fixtures.Golden`), world
+rotation `PtUnits::WorldRotation(Relative, RotationAtShotStart)`, hide flagged balls
+after their last sample, end at `GetEndTime()` (pocket drops may run past `duration`).
+Golden tests: play each fixture on actors in `FPtTestWorld` and compare actor transforms
+with `.expected.json` (tolerances 0.01 cm, 1 - |dot| <= 1e-4).
+
+**C3 tables and balls.** Pool and snooker tables from pooltool's `.glb` models
+(`pooltool/models/table/<model>/`) and every ball set (`pooltool/models/balls/<set>/`)
+imported by `Scripts/import_table_*.py` / `import_balls_*.py` through Interchange; check
+the models' pocket positions and radii against `FPtTableGeometry::Pockets` (pooltool's
+specs) in a test. The carom table (`Geometry.IsProcedural()`) is procedural from
+`Geometry.Carom`: exact playing surface and cushion profile, diamonds, cloth, frame, legs
+and lamp, parametric (rail and apron profile, legs, materials, cloth colour) so that
+style presets switch with `SetCaromStyle`. Three presets follow the reference photos in
+the main checkout's `plan/references/table_style_*/` (read their `STYLE.md`): preset names
+neutral, no brand names, logos or lettering. Move `PtFloor` to `-100 * height`.
+
+**C4 cue.** The cue model (`pooltool/models/cue/`, `Scripts/import_cue_*.py`), posed from
+`FPtStroke` (`PtUnits::YawFromPhi`, elevation theta, contact point a/b on the ball),
+stroke animation, and pooltool's CueAvoid (`pooltool/ani/collision.py`) as
+`GetMinimumElevation`.
+
+**C5 cameras.** Modes of `EPtCameraMode`, the camera as the player's view target,
+`ApplyCamera` for protocol cameras (`fov` horizontal; `up` for straight-down views),
+`ApplyDefaultView` for `camera: null`, pooltool's saved slots.
+
+**C6 HUD.** UMG widgets built in C++ (no Blueprints, no widget assets), after
+`ue/mockups/hud.html`; elements switchable by `FPtHudElements`.
+
+**C7 menus and settings.** UMG in C++ after `ue/mockups/main_menu.html`, `game_setup.html`,
+`settings.html`. Game types and tables from the welcome (`TableGeometries`, `GameDefaults`);
+never offer a pocket game on a table without pockets. Settings in `UPtUserSettings`
+(GameUserSettings.ini); graphics mapped to Unreal's scalability, frame rate, shadows.
+
+**C8 input.** Enhanced Input actions and mapping contexts created in C++ in
+`APtPlayerController` (no assets); aim, elevation (clamped by C4), contact point, power,
+stroke; camera controls (C5); pointer on the cloth plane; the events of
+`UPtInputSubsystem` per `EPtInputMode`.
+
+**C9 game flow.** The state machine for all five game types (CONTRACT 3.4, Game flow):
+menu, `new_game`, table and balls, ball in hand / call shot / pick ball when the state asks,
+aim, shoot, watch, next state, game over; pause when the window loses focus; on a lost link
+wait for C1's resume. `APtGameMode` is the global default game mode.
+
+**C10 packaging.** `ue\tools\package.ps1` (BuildCookRun of the game target, after
+`rebuild_assets.ps1`), a bundled Python runtime with pooltool, ptserver and their
+dependencies (no `pip install` into the repo venv), `PtRuntimePaths` for the packaged
+layout, the numba cache filled at install time (CONTRACT 2).
+
+**C11 ball in hand.** Move the cue ball with the pointer inside the area of
+`state.ball_in_hand` and `state.movable`, show free or blocked, `place_cue_ball` through the
+link; the server decides. Test with `FPtMockLink::SetBallInHand`.
+
+**C12 call shot and pick ball.** Choose ball and pocket (`call_shot`), or the ball to
+strike from `state.cueable`. Test with `FPtMockLink::SetCallShotRequired`.
+
+**C13 viewer.** In viewer mode bind `OnShowRequest` in `OnWorldBeginPlay`, build the scene
+from each shot header (`Table`, `Balls`) with C3, play with C2 (parallel mode with one ball
+group per shot), shot list with next and previous, title, camera; Esc answers `ack`.
+`-PtMock -PtMode=viewer` makes the mock send all golden shots.
+
+**C14 frame export.** In export mode bind `OnRenderFramesRequest`, build the scene, step
+the player (`SetAutoAdvance(false)`, `Seek(i / fps)`), render offscreen at the requested
+size, read back, `PtImageFrame::Encode` (gray as pooltool), answer in parts; frame count
+`PtProtocol::ExpectedFrameCount`. `-PtMock -PtMode=export` makes the mock request pool_pot
+at 230 x 144, 30 fps. Rendering tests `PoolToolGpu.Export.*` with `run_tests.ps1 -Gpu`.
+
+## 10. Known traps (found by B1)
+
+- No `EditorStartupMap` in `DefaultEngine.ini`: the editor dies at its first tick ("Null
+  assigned to TNotNull") when that map does not exist, which it does not in a fresh worktree.
+- The editor writes settings into `Config/` on first start when a plugin wants them (the
+  AndroidFileServer plugin wrote a random token; it is disabled now). Check `git status`
+  before committing and do not commit such changes.
+- Zen (the shared DDC server) must see one data path on this machine: do not set
+  `UE-LocalDataCachePath` / `UE-ZenDataPath` or start other Unreal projects meanwhile, or Zen
+  restarts with another folder.
+- Commit memory, not RAM, limits parallel clean builds: about 22 GB of the 36.7 GB commit
+  limit are in use before any build; three clean builds in parallel reach about 35 GB. UBA
+  delays compiler starts until memory is free, so builds slow down instead of failing.

@@ -28,6 +28,8 @@ function Get-PtEngineRoot {
 
 $PtEngineRoot = Get-PtEngineRoot
 $PtBuildBat = Join-Path $PtEngineRoot 'Engine\Build\BatchFiles\Build.bat'
+$PtUbtDll = Join-Path $PtEngineRoot 'Engine\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll'
+$PtDotnetDir = Join-Path $PtEngineRoot 'Engine\Binaries\ThirdParty\DotNet\10.0\win-x64'
 $PtEditorCmdExe = Join-Path $PtEngineRoot 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
 $PtEditorExe = Join-Path $PtEngineRoot 'Engine\Binaries\Win64\UnrealEditor.exe'
 

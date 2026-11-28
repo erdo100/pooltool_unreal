@@ -15,13 +15,20 @@ failed test with its errors, and exits with
   3  no lock slot in time, or the build failed
 Logs and reports go to ue\PoolToolUE\Saved\Automation\<time>-<pid>\.
 
+-Gpu runs the rendering tests instead: the editor renders offscreen (-RenderOffscreen
+instead of -nullrhi, no window), the gpu lock is held as well, and the default filter is
+PoolToolGpu (tests that need a GPU are named PoolToolGpu.<Area>.<Test>, so the headless
+run never picks them up).
+
 .EXAMPLE
 ue\tools\run_tests.ps1                                   # every PoolToolUE test
 ue\tools\run_tests.ps1 -Filter PoolToolUE.Playback       # one package's tests
 ue\tools\run_tests.ps1 -NoBuild -Filter PoolToolUE.Core.Units
+ue\tools\run_tests.ps1 -Gpu -Filter PoolToolGpu.Export    # rendering tests of one package
 #>
 param(
-    [string]$Filter = 'PoolToolUE',
+    [string]$Filter = '',
+    [switch]$Gpu,
     [switch]$NoBuild,
     [switch]$NoLock,
     [int]$TimeoutMinutes = 20,
@@ -32,6 +39,9 @@ param(
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'lock_lib.ps1')
 
+if ($Filter -eq '') { if ($Gpu) { $Filter = 'PoolToolGpu' } else { $Filter = 'PoolToolUE' } }
+$rhi = '-nullrhi'
+if ($Gpu) { $rhi = '-RenderOffscreen' }
 $runDir = New-PtDirectory (Join-Path $PtProjectDir ('Saved\Automation\' + (Get-PtStamp)))
 $editorLog = Join-Path $runDir 'editor.log'
 $stdout = Join-Path $runDir 'stdout.txt'
@@ -41,9 +51,9 @@ function Invoke-Tests {
         & (Join-Path $PSScriptRoot 'build.ps1') -Target Editor -NoLock
         if ($LASTEXITCODE -ne 0) { Write-Host 'run_tests: the build failed'; return 3 }
     }
-    $arguments = @($PtProject, "-ExecCmds=Automation RunTests $Filter;Quit", '-nullrhi', '-unattended', '-nopause',
+    $arguments = @($PtProject, "-ExecCmds=Automation RunTests $Filter;Quit", $rhi,'-unattended', '-nopause',
         '-nosplash', '-NoSound', '-NoLiveCoding', "-ReportExportPath=$runDir", "-abslog=$editorLog") + $ExtraArgs
-    Write-Host "run_tests: $Filter, headless editor (report in $runDir)"
+    Write-Host "run_tests: $Filter, editor with $rhi (report in $runDir)"
     $run = Invoke-PtProcess -FilePath $PtEditorCmdExe -Arguments $arguments -LogFile $stdout -TimeoutSeconds ($TimeoutMinutes * 60)
     $reportFile = Join-Path $runDir 'index.json'
     if (-not (Test-Path $reportFile)) {
@@ -71,15 +81,22 @@ function Invoke-Tests {
     return 0
 }
 
-$slot = $null
+$slots = @()
 if (-not $NoLock) {
-    try { $slot = Enter-PtLock -Pool 'ue-build' -Note "tests $Filter $PtRepoRoot" -TimeoutSeconds $LockTimeoutSeconds }
-    catch { Write-Host $_.Exception.Message; exit 3 }
+    # Always ue-build before gpu (every tool takes them in this order, so none deadlocks).
+    try {
+        $slots += Enter-PtLock -Pool 'ue-build' -Note "tests $Filter $PtRepoRoot" -TimeoutSeconds $LockTimeoutSeconds
+        if ($Gpu) { $slots += Enter-PtLock -Pool 'gpu' -Note "tests $Filter $PtRepoRoot" -TimeoutSeconds $LockTimeoutSeconds }
+    } catch {
+        Write-Host $_.Exception.Message
+        foreach ($s in $slots) { Exit-PtLock -SlotDir $s }
+        exit 3
+    }
 }
 $code = 2
 try {
     $code = Invoke-Tests
 } finally {
-    if ($slot) { Exit-PtLock -SlotDir $slot }
+    foreach ($s in $slots) { Exit-PtLock -SlotDir $s }
 }
 exit $code

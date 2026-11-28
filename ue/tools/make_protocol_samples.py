@@ -52,7 +52,7 @@ MOCK_SHOTS = {
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
 
@@ -101,7 +101,9 @@ def conversation() -> tuple[list[tuple[str, str]], dict[str, Any]]:
 
     with serve_in_background(P.Mode.GAME, warmup=lambda: None) as bg:
         with connect(bg.url, max_size=None) as ws:
-            request(ws, "hello", protocol=1, mode="game", client="make_protocol_samples")
+            request(
+                ws, "hello", protocol=1, mode="game", client="make_protocol_samples"
+            )
             welcome = receive(ws)
             request(
                 ws,
@@ -119,7 +121,9 @@ def conversation() -> tuple[list[tuple[str, str]], dict[str, Any]]:
             receive(ws)  # ack, or error when the break has no ball in hand
             request(ws, "call_shot", ball="1", pocket="lb")
             receive(ws)  # error not_allowed: nine-ball needs no call
-            request(ws, "shoot", V0=4.0, phi=90.0, theta=0.0, a=0.05, b=0.1, cue_ball=None)
+            request(
+                ws, "shoot", V0=4.0, phi=90.0, theta=0.0, a=0.05, b=0.1, cue_ball=None
+            )
             receive(ws)
             receive(ws)
             request(ws, "replay", shot_index=0)
@@ -136,16 +140,18 @@ def conversation() -> tuple[list[tuple[str, str]], dict[str, Any]]:
             receive(ws)
     # place_cue_ball with an ack: three-cushion has no ball in hand, so ask a game
     # without rules, where every ball may be placed
-    with serve_in_background(P.Mode.GAME, warmup=lambda: None) as bg:
-        with connect(bg.url, max_size=None) as ws:
-            request(ws, "hello", protocol=1, mode="game")
-            receive(ws)
-            request(ws, "new_game", game_type="THREECUSHION", table=None, players=None)
-            receive(ws)
-            request(ws, "place_cue_ball", ball="white", pos=[0.71, 0.7])
-            receive(ws)
-            request(ws, "place_cue_ball", ball="white", pos=[-1.0, 0.7])
-            receive(ws)
+    with (
+        serve_in_background(P.Mode.GAME, warmup=lambda: None) as bg,
+        connect(bg.url, max_size=None) as ws,
+    ):
+        request(ws, "hello", protocol=1, mode="game")
+        receive(ws)
+        request(ws, "new_game", game_type="THREECUSHION", table=None, players=None)
+        receive(ws)
+        request(ws, "place_cue_ball", ball="white", pos=[0.71, 0.7])
+        receive(ws)
+        request(ws, "place_cue_ball", ball="white", pos=[-1.0, 0.7])
+        receive(ws)
     # A call_shot ack needs a game that requires calls at a random point of a rack;
     # viewer_and_export_messages adds two built after the contract instead.
     return messages, welcome
@@ -161,7 +167,6 @@ def label(message: dict[str, Any]) -> str:
 def viewer_and_export_messages() -> list[tuple[str, str]]:
     """``show``, ``render_frames``, ``ready``, ``frames``, ``ack`` and a call_shot ack"""
     import pooltool as pt
-
     from ptserver import protocol as P
     from ptserver.frames import _shot_with_scene  # pyright: ignore[reportPrivateUsage]
     from ptserver.trajectory import build_fixture_system, fixture_specs
@@ -177,7 +182,9 @@ def viewer_and_export_messages() -> list[tuple[str, str]]:
     }
     carom = build_fixture_system(specs["threecushion_spin"])
     pool = build_fixture_system(specs["pool_pot"])
-    show, _ = show_message([carom, pool], title="two shots", camera_state=camera, parallel=True)
+    show, _ = show_message(
+        [carom, pool], title="two shots", camera_state=camera, parallel=True
+    )
     show_single, _ = show_message(pt.System.example(), title=None)
     render = P.make(
         P.MsgType.RENDER_FRAMES,
@@ -197,9 +204,21 @@ def viewer_and_export_messages() -> list[tuple[str, str]]:
         ("render_frames", P.encode(render)),
         ("ready", P.encode(P.make(P.MsgType.READY))),
         ("ack", P.encode(P.make(P.MsgType.ACK, re=1))),
-        ("frames", P.encode(P.make(P.MsgType.FRAMES, re=1, count=2, binary_follows=2, more=True))),
+        (
+            "frames",
+            P.encode(
+                P.make(P.MsgType.FRAMES, re=1, count=2, binary_follows=2, more=True)
+            ),
+        ),
         ("frames", P.encode(P.make(P.MsgType.FRAMES, re=1, count=0))),
-        ("call_shot_ack", P.encode(P.make(P.MsgType.ACK, re=4, ok=False, reason="ball 3 is not a legal target"))),
+        (
+            "call_shot_ack",
+            P.encode(
+                P.make(
+                    P.MsgType.ACK, re=4, ok=False, reason="ball 3 is not a legal target"
+                )
+            ),
+        ),
         ("call_shot_ack", P.encode(P.make(P.MsgType.ACK, re=5, ok=True, reason=""))),
     ]
 
@@ -208,7 +227,6 @@ def mock_game(welcome: dict[str, Any]) -> dict[str, Any]:
     """The mock link's answers: welcome, and per game type a state and its shot"""
     from pooltool.game.datatypes import GameType
     from pooltool.objects.table.collection import TableName
-
     from ptserver.game import Match
     from ptserver.trajectory import build_fixture_system, decode_shot, fixture_specs
 
@@ -218,10 +236,14 @@ def mock_game(welcome: dict[str, Any]) -> dict[str, Any]:
     states: dict[str, Any] = {}
     for game_type, shot_name in MOCK_SHOTS.items():
         spec = specs[shot_name]
-        match = Match(GameType[game_type], TableName[spec.table], players=_players(game_type))
+        match = Match(
+            GameType[game_type], TableName[spec.table], players=_players(game_type)
+        )
         state = match.state(with_table=True)
         system = build_fixture_system(spec)
-        frame = decode_shot((REPO / "ue" / "fixtures" / f"{shot_name}.pttr").read_bytes())
+        frame = decode_shot(
+            (REPO / "ue" / "fixtures" / f"{shot_name}.pttr").read_bytes()
+        )
         balls = []
         for ball_id, track in frame.balls.items():
             ball = system.balls[ball_id]
@@ -250,7 +272,10 @@ def mock_game(welcome: dict[str, Any]) -> dict[str, Any]:
         states[game_type] = {"type": "state", **state}
     return {
         "about": "Canned answers of FPtMockLink, written by ue/tools/make_protocol_samples.py",
-        "welcome": {"type": "welcome", **{k: v for k, v in welcome.items() if k != "type"}},
+        "welcome": {
+            "type": "welcome",
+            **{k: v for k, v in welcome.items() if k != "type"},
+        },
         "shots": MOCK_SHOTS,
         "states": states,
     }

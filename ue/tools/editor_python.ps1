@@ -8,8 +8,11 @@ Two ways to run it:
                               no window, no world ticking; enough for importing assets,
                               building and saving levels (Scripts/import_*.py, build_*.py)
   -Mode Editor                UnrealEditor-Cmd.exe <project> [<map>] -ExecutePythonScript="<file> <args>"
-                              a full editor that ticks; the script must end it itself with
-                              unreal.SystemLibrary.quit_editor() (or the timeout kills it)
+                              a full editor that ticks. It quits as soon as the script has
+                              run, unless the script calls
+                              unreal.EditorPythonScripting.set_keep_python_script_alive(True);
+                              it then quits once the script sets it back to False (or
+                              the timeout kills it). See ue\tools\editor\wait_for_compilation.py.
 Without -Gpu the editor runs with -nullrhi and holds a ue-build lock slot. With -Gpu it
 renders offscreen (-RenderOffscreen, no window), and holds the gpu lock as well.
 
@@ -36,7 +39,8 @@ param(
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'lock_lib.ps1')
 
-$scriptPath = (Resolve-Path $Script).Path
+# Forward slashes: -ExecutePythonScript reads backslashes as escapes ("\tools" became a tab).
+$scriptPath = ((Resolve-Path $Script).Path).Replace('\', '/')
 $name = [IO.Path]::GetFileNameWithoutExtension($scriptPath)
 $log = Join-Path $PtLogDir "python-$name.log"
 $stdout = Join-Path $PtLogDir "python-$name.stdout.txt"
