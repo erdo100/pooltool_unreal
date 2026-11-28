@@ -11,14 +11,17 @@ Where Unreal is: the ``executable`` argument, else the environment variable
 ``POOLTOOL_UNREAL_EXE``. For an editor build (``UnrealEditor.exe``) the project file
 comes from ``project`` or ``POOLTOOL_UNREAL_PROJECT``.
 
-Skeleton status (A0): the command line is built; nothing has been launched for real
-(Unreal is not installed yet).
+A Python script (``.py``) may stand in for Unreal: it runs with the Python that runs
+this module and gets the same arguments. The tests use that for a fake Unreal, and a
+developer can use it for a debug client.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -26,6 +29,22 @@ from ptserver import protocol as P
 
 EXE_VARIABLE = "POOLTOOL_UNREAL_EXE"
 PROJECT_VARIABLE = "POOLTOOL_UNREAL_PROJECT"
+
+
+def unreal_executable(executable: str | os.PathLike[str] | None = None) -> str:
+    """The Unreal executable: ``executable``, else ``POOLTOOL_UNREAL_EXE``
+
+    Raises:
+        FileNotFoundError: neither is set.
+    """
+    exe = executable if executable is not None else os.environ.get(EXE_VARIABLE)
+    if not exe:
+        raise FileNotFoundError(
+            f"where is Unreal? Pass executable= or set {EXE_VARIABLE} to the "
+            f"packaged game's .exe (or to UnrealEditor.exe, with {PROJECT_VARIABLE} "
+            "set to the .uproject file)"
+        )
+    return str(exe)
 
 
 def unreal_command(
@@ -46,12 +65,8 @@ def unreal_command(
         raise ValueError(f"unknown mode {mode!r}")
     if not server_url.startswith(f"ws://{P.HOST}:"):
         raise ValueError(f"the server must be on ws://{P.HOST}, got {server_url!r}")
-    exe = executable if executable is not None else os.environ.get(EXE_VARIABLE)
-    if not exe:
-        raise FileNotFoundError(
-            f"where is Unreal? Pass executable= or set {EXE_VARIABLE}"
-        )
-    command = [str(exe)]
+    exe = unreal_executable(executable)
+    command = [sys.executable, exe] if _is_python_script(exe) else [exe]
     project = project if project is not None else os.environ.get(PROJECT_VARIABLE)
     if project:
         command += [str(Path(project)), "-game"]
@@ -67,16 +82,35 @@ def launch_unreal(
     project: str | os.PathLike[str] | None = None,
     extra_args: Sequence[str] = (),
 ) -> subprocess.Popen[bytes]:
-    """Start Unreal as a client of ``server_url`` and return its process"""
-    return subprocess.Popen(
-        unreal_command(
-            server_url,
-            mode,
-            executable=executable,
-            project=project,
-            extra_args=extra_args,
-        )
+    """Start Unreal as a client of ``server_url`` and return its process
+
+    Raises:
+        FileNotFoundError: no executable given and ``POOLTOOL_UNREAL_EXE`` unset, or
+            the executable does not exist.
+        ValueError: as :func:`unreal_command`.
+    """
+    command = unreal_command(
+        server_url,
+        mode,
+        executable=executable,
+        project=project,
+        extra_args=extra_args,
     )
+    exe = unreal_executable(executable)
+    if not Path(exe).is_file() and shutil.which(exe) is None:
+        source = "executable=" if executable is not None else EXE_VARIABLE
+        raise FileNotFoundError(f"Unreal not found: {exe!r} (from {source})")
+    return subprocess.Popen(command)
 
 
-__all__ = ["EXE_VARIABLE", "PROJECT_VARIABLE", "launch_unreal", "unreal_command"]
+def _is_python_script(exe: str) -> bool:
+    return Path(exe).suffix.lower() == ".py"
+
+
+__all__ = [
+    "EXE_VARIABLE",
+    "PROJECT_VARIABLE",
+    "launch_unreal",
+    "unreal_command",
+    "unreal_executable",
+]

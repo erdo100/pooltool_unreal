@@ -1,11 +1,24 @@
 """An endpoint for classes that enable interaction."""
 
-from pooltool.ani.animate import Game, ShotViewer
+from __future__ import annotations
+
+import os
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from pooltool.ani.animate import Game, ShotViewer
+
+BACKENDS = ("panda3d", "unreal")
+"""The front ends :func:`show` can open."""
+
+BACKEND_VARIABLES = ("POOLTOOL_VIEWER", "POOLTOOL_FRONTEND")
+"""Environment variables that choose the front end of :func:`show` when its
+``backend`` argument is not given, looked up in this order."""
 
 _shot_viewer: ShotViewer | None = None
 
 
-def show(*args, **kwargs):
+def show(*args, backend: str | None = None, **kwargs):
     """Opens the interactive interface for one or more shots.
 
     Important:
@@ -31,6 +44,12 @@ def show(*args, **kwargs):
             The title to display in the visualization. Defaults to an empty string.
         camera_state:
             The initial camera state that the visualization is rendered with.
+        backend:
+            The front end: ``"panda3d"`` (pooltool's own window) or ``"unreal"``
+            (the Unreal Engine viewer, ``ptserver.viewer.show``, which takes
+            further keyword arguments). If not given, the environment variable
+            ``POOLTOOL_VIEWER`` decides, then ``POOLTOOL_FRONTEND``; if neither is
+            set, ``"panda3d"``.
 
     Example:
 
@@ -50,12 +69,54 @@ def show(*args, **kwargs):
 
         (Press *escape* to exit the interface and continue script execution)
     """
+    if _backend(backend) == "unreal":
+        try:
+            from ptserver.viewer import show as show_in_unreal
+        except ModuleNotFoundError as exc:
+            raise ModuleNotFoundError(
+                "backend 'unreal' needs the ptserver package of pooltool_unreal and "
+                f"its requirements (ptserver/requirements.txt): {exc}",
+                name=exc.name,
+            ) from exc
+        show_in_unreal(*args, **kwargs)
+        return
+
+    from pooltool.ani.animate import ShotViewer
+
     global _shot_viewer
 
     if _shot_viewer is None:
         _shot_viewer = ShotViewer()
 
     _shot_viewer.show(*args, **kwargs)
+
+
+def _backend(backend: str | None) -> str:
+    """The front end chosen by ``backend``, else by the environment"""
+    source = "backend"
+    if backend is None:
+        for variable in BACKEND_VARIABLES:
+            value = os.environ.get(variable, "").strip()
+            if value:
+                backend, source = value, variable
+                break
+        else:
+            return "panda3d"
+    if backend.lower() not in BACKENDS:
+        raise ValueError(
+            f"{source}={backend!r} is not a front end; expected one of "
+            f"{', '.join(BACKENDS)}"
+        )
+    return backend.lower()
+
+
+def __getattr__(name: str) -> Any:
+    # Panda3D is imported on first use, so that importing this module does not load it
+    if name in ("Game", "ShotViewer"):
+        from pooltool.ani import animate
+
+        return getattr(animate, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 __all__ = [
