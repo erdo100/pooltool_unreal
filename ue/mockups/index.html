@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mockups index</title>
+<style>
+:root{
+  --bg:#0f1319; --panel:#171d26; --panel2:#1e2632; --line:#2f3a4b;
+  --text:#dfe6ee; --dim:#8d9bb0;
+  --blue:#4ea1ff; --orange:#ffa23a; --violet:#b48cff; --yellow:#f2d65b;
+  --cloth:#1d5f8c; --cloth2:#17506f; --wood:#5a3a22;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--blue)}
+b,strong,.h{font-weight:600}
+.page{max-width:1180px;margin:0 auto;padding:16px}
+.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.bar .nav a{margin-right:12px}
+.note{color:var(--dim)}
+.note b{color:var(--text)}
+.tools{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 10px;padding:8px 10px;
+  background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.tools label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.scroll{overflow-x:auto}
+.stage{position:relative;width:1120px;height:700px;margin:0 auto;overflow:hidden;
+  border:1px solid var(--line);border-radius:6px;
+  background:radial-gradient(ellipse at 50% 40%,#26303d 0%,#141a22 70%)}
+.stage svg.scene{position:absolute;inset:0;width:100%;height:100%}
+.abs{position:absolute}
+.tag{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:3px;
+  font-size:12px}
+.blue{color:var(--blue)} .orange{color:var(--orange)} .violet{color:var(--violet)}
+.dim{color:var(--dim)}
+.panel{background:rgba(23,29,38,.86);border:1px solid var(--line);border-radius:6px;
+  padding:8px 10px}
+.btn{display:block;width:100%;text-align:left;padding:8px 12px;margin:0 0 8px;
+  background:var(--panel2);color:var(--text);border:1px solid var(--line);
+  border-radius:5px;font:inherit;cursor:pointer}
+.btn:hover,.btn:focus,.btn.sel{border-color:var(--blue);outline:none;
+  box-shadow:inset 3px 0 0 var(--blue)}
+.btn small{display:block;color:var(--dim)}
+kbd{font:12px ui-monospace,Consolas,monospace;padding:0 5px;border:1px solid var(--line);
+  border-bottom-width:2px;border-radius:3px;background:var(--panel2)}
+select,input[type=number]{font:inherit;color:var(--text);background:var(--panel2);
+  border:1px solid var(--line);border-radius:4px;padding:3px 6px}
+table.rows{border-collapse:collapse;width:100%}
+table.rows td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
+table.rows tr:first-child td{border-top:0}
+.chk{display:inline-block;width:16px;height:16px;border:1px solid var(--dim);
+  border-radius:3px;vertical-align:-3px;text-align:center;line-height:14px;
+  font-size:12px}
+.chk.on{border-color:var(--blue);color:var(--blue)}
+.chk.on::before{content:"\2713"}
+.state{font-size:12px}
+@media (prefers-reduced-motion:no-preference){
+  .glow{animation:glow 1s ease-in-out infinite alternate}
+  @keyframes glow{from{opacity:.7}to{opacity:1}}
+}
+</style>
+</head>
+<body>
+<div class="page">
+<div class="bar nav"><a href="index.html">All screens</a> <a href="hud.html">In-game HUD</a> <a href="main_menu.html">Main menu</a> <a href="game_setup.html">Game setup</a> <a href="settings.html">Settings</a> <a href="viewer.html">Viewer</a></div>
+<p class="note">Start here: one page per screen.</p>
+
+<div class="panel" style="max-width:720px">
+<div class="h" style="margin-bottom:6px">Mockups of the Unreal front end</div>
+<ul style="padding-left:18px;margin:0"><li style="margin:6px 0"><a href="hud.html"><b>In-game HUD</b></a> <span class="dim">&ndash; english, jack, power, stats, help, log, ball in hand</span></li><li style="margin:6px 0"><a href="main_menu.html"><b>Main menu</b></a> <span class="dim">&ndash; new game, settings, quit</span></li><li style="margin:6px 0"><a href="game_setup.html"><b>Game setup</b></a> <span class="dim">&ndash; game type, table, gameplay options, start</span></li><li style="margin:6px 0"><a href="settings.html"><b>Settings</b></a> <span class="dim">&ndash; graphics settings and their Unreal mapping</span></li><li style="margin:6px 0"><a href="viewer.html"><b>Viewer</b></a> <span class="dim">&ndash; shot list, next and previous, parallel mode, title</span></li></ul>
+</div>
+<p class="note" style="max-width:720px">Each file is self-contained and has no external
+resources. They show what pooltool has today (<code>pooltool/ani/hud.py</code>,
+<code>pooltool/ani/menu/</code>, <code>pooltool/config/</code>, <code>pt.show()</code>);
+what is new is marked on the page. Colours: blue, orange and violet, always with a
+symbol or a word; nothing relies on red against green.</p>
+<p class="note">Rebuild with <code>python ue/mockups/build.py</code> (add <code>--png</code>
+for the pictures).</p>
+</div>
+
+</body>
+</html>

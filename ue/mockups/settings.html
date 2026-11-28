@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settings mockup</title>
+<style>
+:root{
+  --bg:#0f1319; --panel:#171d26; --panel2:#1e2632; --line:#2f3a4b;
+  --text:#dfe6ee; --dim:#8d9bb0;
+  --blue:#4ea1ff; --orange:#ffa23a; --violet:#b48cff; --yellow:#f2d65b;
+  --cloth:#1d5f8c; --cloth2:#17506f; --wood:#5a3a22;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--blue)}
+b,strong,.h{font-weight:600}
+.page{max-width:1180px;margin:0 auto;padding:16px}
+.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.bar .nav a{margin-right:12px}
+.note{color:var(--dim)}
+.note b{color:var(--text)}
+.tools{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 10px;padding:8px 10px;
+  background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.tools label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.scroll{overflow-x:auto}
+.stage{position:relative;width:1120px;height:700px;margin:0 auto;overflow:hidden;
+  border:1px solid var(--line);border-radius:6px;
+  background:radial-gradient(ellipse at 50% 40%,#26303d 0%,#141a22 70%)}
+.stage svg.scene{position:absolute;inset:0;width:100%;height:100%}
+.abs{position:absolute}
+.tag{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:3px;
+  font-size:12px}
+.blue{color:var(--blue)} .orange{color:var(--orange)} .violet{color:var(--violet)}
+.dim{color:var(--dim)}
+.panel{background:rgba(23,29,38,.86);border:1px solid var(--line);border-radius:6px;
+  padding:8px 10px}
+.btn{display:block;width:100%;text-align:left;padding:8px 12px;margin:0 0 8px;
+  background:var(--panel2);color:var(--text);border:1px solid var(--line);
+  border-radius:5px;font:inherit;cursor:pointer}
+.btn:hover,.btn:focus,.btn.sel{border-color:var(--blue);outline:none;
+  box-shadow:inset 3px 0 0 var(--blue)}
+.btn small{display:block;color:var(--dim)}
+kbd{font:12px ui-monospace,Consolas,monospace;padding:0 5px;border:1px solid var(--line);
+  border-bottom-width:2px;border-radius:3px;background:var(--panel2)}
+select,input[type=number]{font:inherit;color:var(--text);background:var(--panel2);
+  border:1px solid var(--line);border-radius:4px;padding:3px 6px}
+table.rows{border-collapse:collapse;width:100%}
+table.rows td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
+table.rows tr:first-child td{border-top:0}
+.chk{display:inline-block;width:16px;height:16px;border:1px solid var(--dim);
+  border-radius:3px;vertical-align:-3px;text-align:center;line-height:14px;
+  font-size:12px}
+.chk.on{border-color:var(--blue);color:var(--blue)}
+.chk.on::before{content:"\2713"}
+.state{font-size:12px}
+@media (prefers-reduced-motion:no-preference){
+  .glow{animation:glow 1s ease-in-out infinite alternate}
+  @keyframes glow{from{opacity:.7}to{opacity:1}}
+}
+</style>
+</head>
+<body>
+<div class="page">
+<div class="bar nav"><a href="index.html">All screens</a> <a href="hud.html">In-game HUD</a> <a href="main_menu.html">Main menu</a> <a href="game_setup.html">Game setup</a> <b>Settings</b> <a href="viewer.html">Viewer</a></div>
+<p class="note">Mirrors <code>pooltool/ani/menu/menus/settings.py</code>: one section, <b>Graphics</b>, built from <code>GraphicsConfig</code>. The right column is a suggestion for the Unreal build, not pooltool behaviour.</p>
+
+<div class="scroll"><div class="stage" style="background:
+  radial-gradient(ellipse at 50% 30%,#26303d 0%,#10151c 75%)">
+<div class="abs dim" style="left:14px;top:12px">pooltool</div>
+
+<div class="abs" style="left:14px;top:30px">
+  <button class="btn" style="width:110px">&larr; Back</button></div>
+<div class="abs" style="left:50%;top:70px;width:1020px;transform:translateX(-50%)">
+  <div class="h" style="font-size:15px;margin-bottom:12px">Settings</div>
+  <div class="h dim" style="margin-bottom:4px">Graphics</div>
+  <div class="panel" style="padding:2px 6px"><table class="rows">
+    <tr><td class="dim h">Setting</td><td class="dim h">What it does today</td>
+      <td class="dim h">Suggested Unreal mapping</td></tr>
+    <tr><td style="width:230px"><label><input type="checkbox" checked> Room</label></td><td class="dim">Whether to render the room or not.</td><td style="width:300px">Room geometry and lights visible or hidden.</td></tr><tr><td style="width:230px"><label><input type="checkbox" checked> Floor</label></td><td class="dim">Whether to render the floor or not.</td><td style="width:300px">Floor mesh visible or hidden.</td></tr><tr><td style="width:230px"><label><input type="checkbox" checked> Table</label></td><td class="dim">Whether to render the table or not.</td><td style="width:300px">Table model; off draws the bare playing surface, as pooltool does.</td></tr><tr><td style="width:230px"><label><input type="checkbox"> Environment Shadows</label></td><td class="dim">Whether to render environmental shadows. Ball and cushion shadows are unaffected by this setting.</td><td style="width:300px">Shadow quality of the room lights (off, or the engine&#x27;s shadow setting).</td></tr><tr><td style="width:230px"><label><input type="checkbox" checked> Advanced Shader</label></td><td class="dim">Whether to use the advanced shader. Uncheck for a cartoony visual effect.</td><td style="width:300px">Material set: full materials, or flat unlit ones.</td></tr><tr><td style="width:230px"><label><input type="checkbox" checked> Lighting</label></td><td class="dim">Whether to render scene lighting. When disabled, uses flat shading.</td><td style="width:300px">Dynamic lights on, or unlit.</td></tr><tr><td style="width:230px"><label><input type="checkbox"> Physically-Based Rendering</label></td><td class="dim">Use PBR materials for more realistic lighting and surface appearance.</td><td style="width:300px">Always on in Unreal; this switch picks the high material quality level.</td></tr><tr><td style="width:230px"><label><input type="checkbox" checked> HUD Elements</label></td><td class="dim">Show heads-up display elements like english indicator, power gauge, and stroke jack.</td><td style="width:300px">Shows or hides all HUD widgets.</td></tr><tr><td><label>Frame Rate <input type="number" value="45" min="5" max="240" style="width:70px"></label></td><td class="dim">Target frames per second when the application window is active. Values below 5 become 5.</td><td>Frame rate limit (<code>t.MaxFPS</code>), 5 and up.</td></tr></table></div>
+  <p class="note">Not shown, as in pooltool today: <b>Maximum Lights</b> and
+  <b>Inactive Frame Rate</b>. <b>Debug Visualizations</b> (collision shapes), which
+  pooltool does show, is left out of this mockup. The gameplay options (game type,
+  table, enforce rules, 3D physics, cue collision) are on the Game setup screen.</p>
+  <p class="note">The window size is fixed (1400 x 875, aspect 1.6) in pooltool and is not
+  a setting. Unreal runs windowed or full screen from the command line.</p>
+</div>
+
+</div></div>
+</div>
+
+</body>
+</html>
