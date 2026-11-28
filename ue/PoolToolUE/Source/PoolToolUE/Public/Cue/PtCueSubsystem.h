@@ -4,11 +4,17 @@
 // The cue: posed from the stroke around the cue ball, a stroke animation, and pooltool's
 // CueAvoid (ani/collision.py): the lowest elevation at which the cue clears cushions and
 // balls, switchable (state.settings.cue_collision).
+//
+// The geometry (pose and CueAvoid) is PtCue:: in PtCueGeometry.h, free of Unreal objects.
+// The subsystem feeds it from the world: the table's cushions (UPtTableSubsystem::GetGeometry)
+// and the other balls (UPtTableSubsystem::GetBalls, those not hidden), and from the table
+// type the cue's dimensions (snooker's cue on a snooker table).
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Core/PtTypes.h"
+#include "Cue/PtCueGeometry.h"
 #include "Subsystems/WorldSubsystem.h"
 
 #include "PtCueSubsystem.generated.h"
@@ -16,7 +22,7 @@
 class APtCueActor;
 
 UCLASS()
-class POOLTOOLUE_API UPtCueSubsystem : public UWorldSubsystem
+class POOLTOOLUE_API UPtCueSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -42,9 +48,27 @@ public:
 	 */
 	double GetMinimumElevation(const FPtStroke& Stroke, const FVector& CueBallLocation) const;
 
+	/**
+	 * What GetMinimumElevation asks PtCue::MinimumElevation: the cue ball's radius (the ball
+	 * Stroke.CueBall, else the radius last given to SetStroke), the cushions of the current
+	 * table, and every other visible ball. Public so tests can look at it.
+	 */
+	PtCue::FAvoidQuery BuildAvoidQuery(const FPtStroke& Stroke, const FVector& CueBallLocation) const;
+
+	/** The cue's dimensions for the current table (snooker's cue on a snooker table). */
+	PtCue::FCueSpecs GetCueSpecs() const;
+
+	// UTickableWorldSubsystem: drives the strike animation (ticks only while one runs).
+	virtual void Tick(float DeltaTime) override;
+	virtual bool IsTickable() const override;
+	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UPtCueSubsystem, STATGROUP_Tickables); }
+
 private:
 	UPROPERTY()
 	TObjectPtr<APtCueActor> Cue;
 
 	bool bCueCollision = true;
+
+	/** The radius from the last SetStroke, centimetres. */
+	double LastBallRadiusCm = 2.8575;
 };
