@@ -678,3 +678,10 @@ merged; the game (all five game types, with ball in hand, calls and fouls), `pt.
 with `backend="unreal"` and the frame export in every format ran end to end against
 ptserver with a real Unreal; see `plan/wave-d/D1.md`. Wave D added the trajectory flag
 `ABSENT` (4.1, 4.3) and the transport notes of section 2.
+
+*Wave D polish (D2 to D4, merged by D-merge):* no protocol change. D4 asked whether a
+pocketed or off-table ball should stay visible after its last sample, as pooltool's own
+renderer keeps a pocketed ball drawn; 4.3 stays as it is for now, because the ball's
+resting centre (8 cm down) puts it into the cup floors of the table models (about 0.7 cm in
+the pool cups, 2 cm in the snooker corners, D4's numbers). Showing it needs a rest depth
+per table model in the drop and a new flag.

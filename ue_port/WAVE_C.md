@@ -19,6 +19,14 @@ locks, layout and ownership; the "Frozen" rule of section 7 applied to wave C an
 relaxed now: a change to another package's API goes through the integrator and is noted
 in section 9.
 
+**Status after wave D (polish, D2 to D4 and D-merge):** D2 relit the level in physical
+units with a room and finer materials, D3 added the sounds of a shot, D4 contact shadows and
+the snooker pocket baskets; all three are merged into `unreal` with the settings page's audio
+part, and the game, the viewer and the frame export ran end to end again. The package
+reports: `plan/wave-d/D2.md`, `D3.md`, `D4.md`; what the merge changed and measured (frame
+times at a real 1920 x 1080, the first-frame GPU crashes) is in its commit messages
+(`git log 03a685c0..` on `unreal`).
+
 ---
 
 ## 1. Commands (PowerShell, from the worktree root)
@@ -110,7 +118,15 @@ runs along Unreal's Y, y along X (CONTRACT.md 4.4). The floor is at Z = -100 * h
 `PtFloor`, `PtLamp`, `PtFill`, `PtSkyLight`, `PtExposure` and `PtDefaultCamera` (all with
 a tag of the same name, `Scripts/build_level.py`). C3's `SpawnTable` moves `PtFloor` to the
 table's floor and `PtLamp` (the rect light) over the table's centre, just under the lamp
-mesh at `lights_height`; C5 hides the lamp mesh while its camera is above it (wave D).
+mesh at `lights_height` (for a model table, which has no lamp mesh, at `lights_height`);
+C5 hides the lamp mesh while its camera is above it (wave D).
+
+Since D2 the light is physical: `PtLamp` a 9000 lm rect light, `PtFill` a soft 40000 lm rect
+light from the long side, `PtSkyLight` a little ambient, and `PtExposure` a manual exposure
+of EV100 8.3 (no eye adaptation, so the game and the frame export agree). The room is
+`PtWallFar`, `PtWallNear`, `PtWallLeft`, `PtWallRight` (solid boxes, 12 m x 10 m inside)
+and `PtCeiling` (a plane the top view sees through), all tagged `PtRoom` (C7's "Room"
+setting hides them). A camera more than about 6 m from the table sees a wall's outside.
 
 **Modes:** `-PtMode=game|viewer|export` (`PtLaunch::GetMode()`). Game mode is wired by C9,
 viewer mode by C13, export mode by C14. `-PtMock` replaces the server by `FPtMockLink`.
@@ -136,7 +152,15 @@ at ...` and fails, so demos keep `-PtMock`.
   (see `build_level.py`).
 - Content folders: `/Game/PoolTool/Maps` (integrator), `/Game/PoolTool/Tables`,
   `/Game/PoolTool/Balls`, `/Game/PoolTool/Materials` (C3), `/Game/PoolTool/Cue` (C4),
-  `/Game/PoolTool/HUD` (C6), `/Game/PoolTool/Menu` (C7). Others ask the integrator.
+  `/Game/PoolTool/HUD` (C6), `/Game/PoolTool/Menu` (C7), `/Game/PoolTool/Audio` (D3). Others
+  ask the integrator.
+- Wave D added `import_audio_sounds.py` (D3: runs `Scripts/audio/synth_sounds.py` with the
+  venv Python, since the editor's Python has no numpy, and imports seven `SW_*` sounds),
+  `import_pocket_materials.py` (D4: `M_PtContactShadow`) and `build_look_materials.py` (D2:
+  re-parents the imported ball, cue and model-table materials to clear coat and sheen).
+  `build_level.py` needs `MI_PtFloor`, `MI_PtWall` and `MI_PtCeiling` from
+  `import_table_materials.py`, so run all of `rebuild_assets.ps1`, not `-Only build_level`,
+  in a fresh worktree.
 - C++ loads assets by path (soft references) and must work, degraded and with a warning,
   when they are missing: tests run in worktrees without `Content/`.
 
@@ -203,6 +227,15 @@ Added in wave D (D1), all through the integrator:
 - C13 binds C8's `OnToggleParallel` (Enter) and `OnScrub`.
 - C5 hides the table's lamp mesh while its camera is above it (C3's request).
 
+Added in wave D (D3): `UPtAudioSubsystem` (`Audio/`) listens to C2's new `OnStarted`, which
+`Play` broadcasts with the shot (not `PlayMany`), builds the shot's sound schedule from its
+events and follows `UPtPlaybackSubsystem::GetTime()` on its tick, so pause, speed, seek and
+rewind need no calls and C9 no wiring. The settings page (C7) has an Audio part bound to
+`PtAudio::IsEnabled/SetEnabled` and `GetMasterVolume/SetMasterVolume`
+(`Audio/PtAudioSettings.h`, stored in `GameUserSettings.ini` `[PoolToolAudio]`).
+D4's contact shadow follows each ball by itself (`APtBallActor`'s `TransformUpdated`), so
+nobody calls it either.
+
 **Autoplay (wave D).** `-PtAutoplay=<n>` (game mode; `-PtAutoplayDelay=<s>`, default 1;
 `-PtAutoplayQuit`) plays n strokes without a person through the packages a player uses:
 from the main menu (C7's setup page and start; `-PtGameType=` chooses the type) or in the
@@ -222,7 +255,9 @@ that exist after wave C: `Core`, `Table` (options in `PtTableSubsystem.h`), `Cue
 -PtGameType=<GAMETYPE>` starts that game at once, without the menu, and logs `[Game] demo
 ready` at its first aim; with `-PtMock` or with the real server). C14's export is
 exercised with `-PtMock -PtMode=export` (the mock requests pool_pot) and its GPU tests.
-Added in wave D (D4): `Pocket` (`Private/Table/PtPocketDemo.h` lists the options): a golden
+Added in wave D: `-PtDemoFrontLight` in the table and pocket demos (D2: a light from the
+camera's side, no shadows, to see the base of the table or into a pocket, which the level's
+lamp leaves dark; without it the demos show the level's light only). `Pocket` (D4, `Private/Table/PtPocketDemo.h` lists the options): a golden
 shot (`-PtDemoShot=pool_pot|snooker_pot|pool_off_table`) played on its table, seeked to
 chosen times (`-PtDemoTimes=`), a camera at the pocket, over the flight or following the
 highest ball (`-PtDemoView=pocket|low|wide|flight|top|air`, `-PtDemoCam=`), one
@@ -246,6 +281,18 @@ frame' -EachLog -Count <n> -WaitSeconds 0 -WaitFrames 2 -GameArgs '-PtMock -PtDe
   in C++ in `RebuildWidget`, the pattern for C6 and C7 (no widget assets).
 - A demo changes nothing when `-PtDemo` names another area, and never runs in editor
   worlds or tests.
+
+**Frame-time probe (D2, `Private/Perf/PtPerfSubsystem.*`).** `-PtPerf=<seconds per window>`
+with `-PtPerfWindows=<n>` (default 1), `-PtPerfWarmup=<s>` (default 10), `-PtQuality=<0..4>` (the
+scalability level to measure at) and `-PtPerfQuit` (quit after the last window), in any mode
+or demo: lifts the frame cap while it measures and logs per window `[Perf] quality <q>:
+<fps> fps (frame <ms> avg, <ms> max, 1% low <fps>), gpu <ms>, game thread <ms>, render
+thread <ms>` and `[Perf] done` after the last. Inactive without `-PtPerf`. Run it with
+`screenshot.ps1 -WaitLog '[Perf] done' -Count 1` (offscreen, holds the locks; a picture
+taken during a window stalls a frame inside it) and read the lines from its log. D2's
+numbers in `plan/wave-d/D2.md` were taken at 888 x 500, before `screenshot.ps1` passed
+`-ForceRes` (section 10); at a real 1920 x 1080 the game ran at 67 to 71 fps at Epic and
+121 to 142 fps at High, GPU-bound (D-merge).
 
 ## 8. Shared files (owner: the integrator)
 
@@ -393,6 +440,30 @@ and `ApplyClothColour` are gone: C3's styled table never read the geometry's clo
 with `Disconnected`, as its header said. Trajectory flag bit 2 `ABSENT` (CONTRACT 4.1, 4.3):
 a ball gone before the shot is hidden for the whole shot (`BallTrack::IsAbsent`).
 
+### API changes of wave D (D2 to D4, D-merge)
+
+New areas: `Perf/` (D2, the probe above), `Audio/` (D3: `UPtAudioSubsystem`,
+`FPtAudioSchedule`, `PtAudio` settings). Nothing frozen was renamed; added:
+
+- **C2 player (D3):** `UPtPlaybackSubsystem::OnStarted(const FPtShotData&)`, broadcast at the
+  end of `Play` (not `PlayMany`) when the shot is loaded and time is 0.
+- **C14 export (D2), `PtExportRenderer.cpp`:** the scene capture copies the settings of the
+  level's `PtExposure` volume (exposure, bloom, vignette), turns eye adaptation on and keeps
+  a view state (`bAlwaysPersistRenderingState`, which a manual exposure needs too); it logs
+  `[Export] exposure from the level's PtExposure volume: yes`. Without the volume the
+  exposure stays 1, and with D2's physical light every frame would be white.
+- **C3 tables (D2):** `FPtSurfaceLook::Coat`, `CoatRoughness`, `WithCoat(...)` (clear coat
+  for wood and paint); `PlaceRoom` hangs `PtLamp` over a model table too. **(D4):**
+  `UPtTableSubsystem::GetShadowScene()`; `APtBallActor::GetContactShadow`,
+  `IsContactShadowVisible`, `GetContactShadowStrength`, `GetContactShadowRadius`,
+  `UpdateContactShadow` (the disc under each ball, `Private/Table/PtPocketShadow.*`);
+  `APtTableActor::GetPocketMesh()` (baskets under the snooker model's middle pockets,
+  `PtPocketBasket.*`).
+- **C7 menus (D-merge):** the settings page's Audio part (above); `SPtSlider` (a 0..1 row:
+  left and right step 5 percent, a click or drag on the bar sets it, the percentage written
+  beside it); `UPtMenuSubsystem::ShouldSaveSettings()` (false with `SetSettingsForTest`, so the
+  audio rows save only in the game). Reset to Defaults also resets the audio.
+
 ## 10. Known traps (found by B1; wave C and D added the later ones)
 
 - No `EditorStartupMap` in `DefaultEngine.ini`: the editor dies at its first tick ("Null
@@ -426,3 +497,21 @@ a ball gone before the shot is hidden for the whole shot (`BallTrack::IsAbsent`)
   without spaces from Python (`pt_unreal.screenshot_args` checks the wait text).
 - (D1) A camera above `lights_height` looks onto the table's lamp mesh; C5 hides the lamp
   then. A top-down protocol camera in a test needs that, or its picture is the lamp.
+- (D2) A scene capture has no eye adaptation: its exposure is 1 and it ignores the level's
+  post process volume, so with physical light every captured frame is white. Copy the
+  volume's settings and keep a view state (`PtExportRenderer.cpp`).
+- (D2) Single-sided wall planes did not cull consistently from outside in this engine
+  version (a plane and its flipped twin behaved differently); the room's walls are boxes.
+- (D3) The editor's embedded Python has no numpy: an asset script that needs it runs a
+  helper with the venv Python (`import_audio_sounds.py` finds it through `POOLTOOL_PYTHON`,
+  the checkout's `.venv`, or the main checkout's from a worktree).
+- (D3) Every tool passes `-NoSound`: the engine then creates no audio device, so headless
+  tests and offscreen runs check the sound schedule, never what is heard.
+- (D4) `PostInitializeComponents` is not called for actors in the automation tests' world:
+  set things up from a call the tests make (D4's ball shadow sets up in `SetBall`).
+- (D-merge) A Slate widget's enabled state is a cached attribute that Slate refreshes only
+  when it paints: in a headless test `IsEnabled()` keeps its first value. Read the bound
+  attribute directly where a test depends on it (`SPtSlider::IsActive`).
+- (D-merge) A `-windowed` game larger than the desktop's work area is shrunk, even with
+  `-RenderOffscreen`: 1920 x 1080 came out 888 x 500 here. `screenshot.ps1` and
+  `pt_unreal.OFFSCREEN_ARGS` pass `-ForceRes`.
