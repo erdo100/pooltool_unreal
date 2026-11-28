@@ -201,8 +201,23 @@ The packaged folder can be copied anywhere. Where the game writes things: the se
 log, the saved sessions and pooltool's settings go to `%LOCALAPPDATA%\pooltool_unreal\`
 (`logs\ptserver.log`, `sessions\`, `pooltool_config\`), the numba cache to `%LOCALAPPDATA%\pt\nc`
 (a short path on purpose), and the game's own log and settings under `PoolToolUE\Saved\` next to
-the exe. An installer can fill the numba cache at install time with `PtRuntime\tools\warm_numba_cache.cmd`;
+the exe. An installer can fill the numba cache at install time with `PtRuntime\warm_numba_cache.cmd`;
 otherwise the first game start does, and takes a minute or two.
+
+To publish a build, zip the `Windows` folder without `PoolToolUE\Saved\` (the game's log and
+settings, player names included) and without `PoolToolUE.pdb` (debug symbols, about 370 MB, with
+the build machine's paths), unpack the zip in a fresh place, run `check_packaged.py --stage` on the
+unpacked folder, and attach the zip to a GitHub pre-release:
+
+```powershell
+robocopy ue\PoolToolUE\Packaged\Windows ue\PoolToolUE\Packaged\release\PoolToolUE-<name> /E /XD ue\PoolToolUE\Packaged\Windows\PoolToolUE\Saved /XF PoolToolUE.pdb
+tar.exe -a -c -f ue\PoolToolUE\Packaged\release\PoolToolUE-<name>-win64.zip -C ue\PoolToolUE\Packaged\release PoolToolUE-<name>
+```
+
+The package carries `README.txt` (from `ue\packaging\README_PACKAGE.txt`) and `LICENSE.txt` next to
+the exe, and the bundled Python keeps its own and every package's licence files. The deepest file
+is 125 characters below the folder, so the README asks for a short path to unpack to (Windows stops
+at 260 characters unless long paths are switched on).
 
 ## 9. Traps a builder hits
 

@@ -96,7 +96,7 @@ the new settings faster. Epic is at or just under the 60 fps target; High is jus
 - In place (`ue\PoolToolUE\Packaged\Windows`, numba cache warmed by `package.ps1`): server
   ready after about 11 s.
 - At a new place: about 90 s until the server is ready, because pooltool's numba cache is
-  keyed by the location. `PtRuntime\tools\warm_numba_cache.cmd` run once at the new place
+  keyed by the location. `PtRuntime\warm_numba_cache.cmd` run once at the new place
   fixes it; the connecting message now says the first start takes a minute or two.
 - No first-frame GPU crash in about 45 launches during wave E.
 - The package is a Development build (logs on, window title says so).

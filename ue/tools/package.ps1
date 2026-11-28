@@ -14,13 +14,15 @@ Steps (each can be skipped, so a repeat run after a change takes only what chang
                                     the engine's dotnet (not Build.bat or RunUAT.bat: those
                                     serialize the machine), under one ue-build slot
   5. copy the runtime               to <Packaged>\Windows\PtRuntime\ (next to PoolToolUE.exe,
-                                    where PtRuntimePaths looks: FPaths::RootDir()/PtRuntime)
+                                    where PtRuntimePaths looks: FPaths::RootDir()/PtRuntime),
+                                    and README.txt (ue\packaging\README_PACKAGE.txt) and
+                                    LICENSE.txt next to PoolToolUE.exe
   6. check the runtime              the bundled Python runs python -m ptserver, prints
                                     PTSERVER_PORT, answers hello, plays a shot of every game type
   7. fill the numba cache           the server's warm-up, once, into %LOCALAPPDATA%\pt\nc
                                     (the cache is keyed by the sources' location: it is valid
                                     for this folder; an installer runs
-                                    PtRuntime\tools\warm_numba_cache.cmd at the install place,
+                                    PtRuntime\warm_numba_cache.cmd at the install place,
                                     otherwise the first game start fills it, CONTRACT.md 2)
   8. smoke test                     PoolToolUE.exe rendered offscreen (wave E; -SmokeHeadless:
                                     -nullrhi as before) from the main menu with the bundled
@@ -162,6 +164,9 @@ try {
             & robocopy.exe $runtimeOut $target /E /NFL /NDL /NJH /NJS /NP /MT:8 | Out-Null
             if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
             $global:LASTEXITCODE = 0
+            # What a person who unpacks the package reads first, and the licence it is under.
+            Copy-Item -LiteralPath (Join-Path $PtRepoRoot 'ue\packaging\README_PACKAGE.txt') -Destination (Join-Path $stage 'README.txt') -Force
+            Copy-Item -LiteralPath (Join-Path $PtRepoRoot 'LICENSE.txt') -Destination (Join-Path $stage 'LICENSE.txt') -Force
         }
     }
 

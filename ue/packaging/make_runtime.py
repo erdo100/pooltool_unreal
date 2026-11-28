@@ -4,11 +4,11 @@ Run with the Python of a development environment that has pooltool's dependencie
 websockets installed (the repository's .venv); it copies, with no download and no pip:
 
 * the base Python of that environment (``sys.base_prefix``): the interpreter, its DLLs
-  and standard library, without tkinter, IDLE, tests and the like;
+  and standard library, without tkinter, IDLE, tests and the like, with its LICENSE.txt;
 * the third-party packages the server needs: the closure of pooltool's dependencies and
   ptserver's (``ptserver/requirements.txt``) read from the installed metadata, minus
   Panda3D, its helpers and every test, lint or notebook tool that may live in the same
-  environment;
+  environment; each keeps the licence files of its ``.dist-info``;
 * the sources of ``pooltool`` and ``ptserver`` from this repository, minus the models the
   server never reads (cue, room, menu, HUD, textures, Blender files);
 * ``tools/pt_runtime_tool.py``, the check and the numba cache warm-up.
@@ -84,7 +84,11 @@ STDLIB_SKIP_DIRS = {
 }
 STDLIB_SKIP_FILES = {"turtle.py"}
 DLL_SKIP = ("_tkinter", "tcl", "tk", "_test", "_ctypes_test", "xxlimited", "winsound")
-ROOT_FILES = ["python.exe", "python3.dll", "vcruntime140.dll", "vcruntime140_1.dll"]
+ROOT_FILES = ["python.exe", "python3.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"]
+# Of a distribution's .dist-info: what importlib.metadata reads, and its licence files (the
+# packaged game is handed on, and most of these licences ask for their text to go with it).
+DIST_INFO_KEEP = {"METADATA", "WHEEL", "entry_points.txt", "top_level.txt", "INSTALLER"}
+LICENCE_NAME = re.compile(r"(?i)^(licen[cs]e|copying|notice|authors)")
 
 # Of pooltool: the server reads table .glb models and the ball set folders (names and
 # conversion files). Everything else under models/ and the logos is for the Panda3D front end.
@@ -175,7 +179,8 @@ def copy_distribution(dist: metadata.Distribution, site: Path, target_site: Path
             continue  # scripts in ../../Scripts and the like
         in_dist_info = parts[0].endswith(".dist-info")
         if in_dist_info:
-            if parts[-1] not in ("METADATA", "WHEEL", "entry_points.txt", "top_level.txt", "INSTALLER"):
+            licence = (len(parts) > 2 and parts[1] == "licenses") or LICENCE_NAME.match(parts[-1])
+            if parts[-1] not in DIST_INFO_KEEP and not licence:
                 continue
         elif is_skipped_in_package(parts):
             continue
@@ -296,6 +301,7 @@ def main() -> int:
     (dist_info / "METADATA").write_text(
         f"Metadata-Version: 2.1\nName: pooltool-billiards\nVersion: {pooltool_dist.version}\n", encoding="utf-8"
     )
+    shutil.copy2(REPO / "LICENSE.txt", dist_info / "LICENSE.txt")
 
     files, size = copy_sources(app_dir)
     print(f"runtime: pooltool and ptserver sources: {files} files, {size / 1e6:.1f} MB")
